@@ -55,6 +55,35 @@ namespace Backshift.App
         protected CheckBox Check(string text, bool value, int above = 14) =>
             Row(new CheckBox { Text = text, Checked = value, AutoSize = true, FlatStyle = FlatStyle.System }, above);
 
+        protected static Label Word(string text) => new Label { Text = text, AutoSize = true, Margin = new Padding(0, Theme.S(5), Theme.S(6), 0) };
+
+        /// <summary>Several controls next to each other.</summary>
+        protected void Line(params Control[] controls)
+        {
+            var line = new FlowLayoutPanel { AutoSize = true, MaximumSize = new Size(Theme.S(Column + 40), 0) };
+            foreach (Control control in controls)
+            {
+                if (!(control is Label)) control.Margin = new Padding(0, 0, Theme.S(control is CheckBox ? 2 : 8), 0);
+                line.Controls.Add(control);
+            }
+            Row(line, 8);
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            // On a small screen with large text the buttons would end up below the edge.
+            Rectangle area = Screen.FromControl(this).WorkingArea;
+            if (Height > area.Height)
+            {
+                int width = Width + SystemInformation.VerticalScrollBarWidth;
+                AutoSize = false;
+                AutoScroll = true;
+                Size = new Size(width, area.Height);
+            }
+            Top = Math.Max(area.Top, Math.Min(Top, area.Bottom - Height));
+        }
+
         protected static Button Plain(string text, DialogResult result = DialogResult.None) => new Button
         {
             Text = text,
@@ -86,8 +115,10 @@ namespace Backshift.App
     {
         private readonly ProgramEntry _entry;
         private readonly TextBox _target, _name, _arguments, _watch;
-        private readonly NumericUpDown _delay;
-        private readonly CheckBox _keepOpen;
+        private const string NoKey = "None";
+        private readonly NumericUpDown _delay, _startKeyDelay;
+        private readonly CheckBox _keepOpen, _restartAlong;
+        private readonly ComboBox _startKey;
         private string _suggestedName = "";
 
         public ProgramDialog(ProgramEntry entry, bool isNew) : base(isNew ? "Add a program" : "Edit program")
@@ -108,6 +139,24 @@ namespace Backshift.App
             Hint("Counted from the program before it. Give the game time to load before the macro starts.");
 
             _keepOpen = Check("Open it again if it closes", entry.KeepOpen);
+
+            _restartAlong = Check("Restart it when a program before it was reopened", entry.RestartAlong, 6);
+
+            Caption("Key to press once it's open");
+            _startKey = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Theme.S(110), AccessibleName = "Key" };
+            _startKey.Items.Add(NoKey);
+            foreach (string key in StartKey.Names) _startKey.Items.Add(key);
+            _startKey.SelectedItem = entry.StartKey.Length == 0 ? NoKey : entry.StartKey;
+            if (_startKey.SelectedIndex < 0) _startKey.SelectedIndex = 0;
+            _startKeyDelay = new NumericUpDown
+            {
+                Maximum = 600, Value = Math.Min(600, entry.StartKeyDelaySeconds), Width = Theme.S(70),
+                AccessibleName = "Seconds to wait before pressing the key"
+            };
+            Line(_startKey, Word("after"), _startKeyDelay, Word("seconds"));
+            Hint("Choose your macro's own start key, and it starts by itself.");
+            _startKey.SelectedIndexChanged += (s, e) => _startKeyDelay.Enabled = _startKey.SelectedIndex > 0;
+            _startKeyDelay.Enabled = _startKey.SelectedIndex > 0;
 
             Caption("Arguments (optional)");
             _arguments = Box(entry.Arguments);
@@ -188,6 +237,9 @@ namespace Backshift.App
             _entry.Watch = _watch.Text.Trim();
             _entry.DelaySeconds = (int)_delay.Value;
             _entry.KeepOpen = _keepOpen.Checked;
+            _entry.RestartAlong = _restartAlong.Checked;
+            _entry.StartKey = _startKey.SelectedIndex > 0 ? (string)_startKey.SelectedItem : "";
+            _entry.StartKeyDelaySeconds = (int)_startKeyDelay.Value;
             DialogResult = DialogResult.OK;
         }
     }
@@ -211,7 +263,14 @@ namespace Backshift.App
 
             CheckBox sound = Check("Play its sound on this PC", settings.Sound, 18);
             CheckBox awake = Check("Keep this PC awake while it's running", settings.KeepAwake, 6);
-            if (!isOff) Hint("Changes here count from the next start.");
+            if (!isOff) Hint("Changes to these count from the next start.");
+
+            CheckBox alerts = Check("Notify me when something stops by itself", settings.Alerts, 18);
+
+            Caption("Colors");
+            ComboBox look = Row(new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Theme.S(180) });
+            foreach (Palette palette in Palette.All) look.Items.Add(palette.Name);
+            look.SelectedItem = Palette.Named(settings.Look).Name;
 
             Caption("Windows");
             Hint("If you stop using Backshift, you can turn second desktops off again. Other apps that use them would stop working too.");
@@ -228,6 +287,8 @@ namespace Backshift.App
                 settings.Height = int.Parse(parts[1]);
                 settings.Sound = sound.Checked;
                 settings.KeepAwake = awake.Checked;
+                settings.Alerts = alerts.Checked;
+                settings.Look = (string)look.SelectedItem;
                 DialogResult = DialogResult.OK;
             };
             Buttons(log, save, cancel);
@@ -253,15 +314,16 @@ namespace Backshift.App
 
     internal sealed class CloseDialog : CardDialog
     {
-        public CloseDialog() : base("Close Backshift?")
+        public CloseDialog(bool waits) : base("Close Backshift?")
         {
             Row(new Label
             {
-                Text = "Your second desktop is still running. Closing Backshift closes the programs in it too.",
+                Text = waits ? "Your schedule only works while Backshift is open."
+                    : "Your second desktop is still running. Closing Backshift closes the programs in it too.",
                 AutoSize = true,
                 MaximumSize = new Size(Theme.S(Column), 0)
             }, 6);
-            Button stop = Plain("Stop and close"), hide = Plain("Hide and keep running"), cancel = Plain("Cancel", DialogResult.Cancel);
+            Button stop = Plain(waits ? "Close" : "Stop and close"), hide = Plain(waits ? "Hide and wait" : "Hide and keep running"), cancel = Plain("Cancel", DialogResult.Cancel);
             stop.Click += (s, e) => Choose(CloseChoice.Stop);
             hide.Click += (s, e) => Choose(CloseChoice.Hide);
             Buttons(stop, hide, cancel);

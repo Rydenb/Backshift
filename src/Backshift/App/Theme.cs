@@ -1,32 +1,64 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.Linq;
 using System.Windows.Forms;
+using Backshift.Core;
 
 namespace Backshift.App
 {
     /// <summary>
     /// The look comes from a factory time clock: a painted metal case, cards in a rack,
-    /// and stamps in violet ink, with red for anything that went wrong.
+    /// and stamps in violet ink, with red for anything that went wrong. Other palettes only change the paint.
     /// </summary>
     internal static class Theme
     {
-        public static readonly Color Case = Hex(0x2F3F3D);
-        public static readonly Color CaseDark = Hex(0x243230);
-        public static readonly Color CaseLight = Hex(0x4A5F5B);
-        public static readonly Color Floor = Hex(0x172020);
-        public static readonly Color Light = Hex(0xF3F7F5);
-        public static readonly Color Steel = Hex(0xC2CFCA);
-        public static readonly Color Card = Hex(0xE3EBE6);
-        public static readonly Color CardLine = Hex(0xB7C6BF);
-        public static readonly Color Ink = Hex(0x2A2E78);
-        public static readonly Color InkSoft = Hex(0x535889);
-        public static readonly Color Red = Hex(0xAE2219);
-        public static readonly Color RedOnCase = Hex(0xFFB5A9);
-        public static readonly Color Ribbon = Hex(0x5560D9);
-        public static readonly Color RibbonDark = Hex(0x434DBE);
+        private static Palette _palette = Palette.All[0];
+
+        public static Color Case => Hex(_palette.Case);
+        public static Color CaseDark => Hex(_palette.CaseDark);
+        public static Color CaseLight => Hex(_palette.CaseLight);
+        public static Color Floor => Hex(_palette.Floor);
+        public static Color Light => Hex(_palette.Light);
+        public static Color Steel => Hex(_palette.Steel);
+        public static Color Card => Hex(_palette.Card);
+        public static Color CardLine => Hex(_palette.CardLine);
+        public static Color Ink => Hex(_palette.Ink);
+        public static Color InkSoft => Hex(_palette.InkSoft);
+        public static Color Red => Hex(_palette.Red);
+        public static Color RedOnCase => Hex(_palette.RedOnCase);
+        public static Color Ribbon => Hex(_palette.Ribbon);
+        public static Color RibbonDark => Hex(_palette.RibbonDark);
+        /// <summary>Text on a button that can't be used right now.</summary>
+        public static Color Faint => Mix(Steel, Case, 0.35);
+
+        /// <summary>Picks the colors for everything made from here on.</summary>
+        public static void Use(Palette palette) => _palette = palette;
+
+        /// <summary>Picks the colors and repaints what's already on screen.</summary>
+        public static void Use(Palette palette, Control window)
+        {
+            if (palette == _palette) return;
+            var swap = new Dictionary<int, Color>();
+            for (int i = 0; i < palette.Colors.Length; i++) swap[Hex(_palette.Colors[i]).ToArgb()] = Hex(palette.Colors[i]);
+            _palette = palette;
+            Repaint(window, swap);
+            window.Invalidate(true);
+        }
+
+        // Every control got its colors from the old palette, so each one can be looked up in the new.
+        private static void Repaint(Control control, Dictionary<int, Color> swap)
+        {
+            if (swap.TryGetValue(control.BackColor.ToArgb(), out Color back)) control.BackColor = back;
+            if (swap.TryGetValue(control.ForeColor.ToArgb(), out Color fore)) control.ForeColor = fore;
+            if (control is ClockButton button && swap.TryGetValue(button.Behind.ToArgb(), out Color behind)) button.Behind = behind;
+            foreach (Control child in control.Controls) Repaint(child, swap);
+        }
+
+        private static Color Mix(Color a, Color b, double part) => Color.FromArgb(
+            (int)(a.R + (b.R - a.R) * part), (int)(a.G + (b.G - a.G) * part), (int)(a.B + (b.B - a.B) * part));
 
         private static readonly float Scale = ReadScale();
         private static readonly bool HasBahnschrift = new InstalledFontCollection().Families.Any(f => f.Name == "Bahnschrift");
@@ -117,7 +149,7 @@ namespace Backshift.App
                     using (var pen = new Pen(_look == ButtonLook.Slot ? Theme.CaseLight : Theme.Steel, Theme.S(1.5))) g.DrawPath(pen, shape);
             }
 
-            Color color = !Enabled ? Color.FromArgb(0x8F, 0xA0, 0x9B) : _look == ButtonLook.Quiet || _look == ButtonLook.Slot ? Theme.Steel : Theme.Light;
+            Color color = !Enabled ? Theme.Faint : _look == ButtonLook.Quiet || _look == ButtonLook.Slot ? Theme.Steel : Theme.Light;
             if (active) color = Theme.Light;
             TextRenderer.DrawText(g, Text, Font, area, color,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);

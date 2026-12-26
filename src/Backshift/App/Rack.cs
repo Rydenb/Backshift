@@ -46,7 +46,7 @@ namespace Backshift.App
 
         private void Describe()
         {
-            string line = Say.Status(_status, DateTime.UtcNow);
+            string line = Entry.IsOff && (_status == null || _status.State == ProgramState.Off) ? "Switched off" : Say.Status(_status, DateTime.UtcNow);
             string more = Say.Reopened(_status?.Reopened ?? 0);
             if (line == _line && more == _more) return;
             _line = line;
@@ -71,7 +71,7 @@ namespace Backshift.App
             }
 
             var name = new Rectangle(pad, Theme.S(9), w - pad - cut, Theme.S(22));
-            TextRenderer.DrawText(g, Entry.Name, Font, name, Theme.Ink,
+            TextRenderer.DrawText(g, Entry.Name, Font, name, Entry.IsOff && !IsUp ? Theme.InkSoft : Theme.Ink,
                 TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
             using (var line = new Pen(Theme.CardLine)) g.DrawLine(line, pad, Theme.S(36), w - pad, Theme.S(36));
 

@@ -21,6 +21,7 @@ namespace Backshift.App
         private static readonly TimeSpan SlowSignIn = TimeSpan.FromSeconds(60);
         private static readonly TimeSpan PoliteClose = TimeSpan.FromSeconds(15);
         private static readonly TimeSpan LongestClose = TimeSpan.FromSeconds(25);
+        private static readonly TimeSpan LongestClearing = TimeSpan.FromSeconds(20);
         private const int MostReconnects = 5;
 
         private readonly SettingsFile _file;
@@ -35,6 +36,8 @@ namespace Backshift.App
         private DateTime? _reconnectAt;
         private int _helperStarts;
         private int _reconnects;
+        private DateTime? _clearBy;
+        private bool _standby;
         private bool _viewLost;
         private bool _triedRunOnce;
 
@@ -50,6 +53,9 @@ namespace Backshift.App
 
         /// <summary>Something the window shows has changed.</summary>
         public event Action Changed;
+
+        /// <summary>Something stopped or got stuck without the person asking for it.</summary>
+        public event Action<string, string> Trouble;
 
         public Phase Phase { get; private set; }
 
@@ -77,6 +83,17 @@ namespace Backshift.App
 
         public bool HasFocus => _view != null && _view.HasFocus;
 
+        /// <summary>Keeps the PC awake while it waits for the schedule, too.</summary>
+        public bool Standby
+        {
+            set
+            {
+                if (_standby == value) return;
+                _standby = value;
+                UpdateAwake();
+            }
+        }
+
         /// <summary>Uses this view from now on. Called once, when the window exists.</summary>
         public void Attach(IDesktopView view)
         {
@@ -97,9 +114,29 @@ namespace Backshift.App
             Statuses = new ProgramStatus[0];
             Enter(Phase.Opening, "Opening the second desktop",
                 "If Windows asks for a password, type your account password. A PIN won't work there.");
+            _clearBy = null;
             _triedRunOnce = _file.Settings.UseRunOnce && !_preview;
             if (_triedRunOnce) InsideLauncher.AskWindowsToStartIt();
+            _timer.Start();
+            int? leftover = _preview ? null : ChildSession.Id;
+            if (leftover != null && !InsideLauncher.IsReady(leftover.Value) && ChildSession.ProgramsIn(leftover.Value).Count == 0)
+            {
+                // Windows can keep an empty one around, which nobody could sign in to again.
+                Log.Write("Clearing away an empty second desktop first");
+                ChildSession.SignOut();
+                _clearBy = DateTime.UtcNow + LongestClearing;
+                Say("Clearing away an old second desktop", "Nothing was open in it. A new one opens right after.");
+                return;
+            }
             Connect();
+        }
+
+        /// <summary>Closes a second desktop that stayed open after the app was gone.</summary>
+        public void CloseLeftover()
+        {
+            if (Phase != Phase.Off) return;
+            Log.Write("Closing a second desktop from before");
+            BeginClosing();
             _timer.Start();
         }
 
@@ -107,6 +144,12 @@ namespace Backshift.App
         {
             if (Phase == Phase.Off || Phase == Phase.Closing) return;
             Log.Write("Stop");
+            BeginClosing();
+        }
+
+        private void BeginClosing()
+        {
+            _clearBy = null;
             _view.TakesInput = false;
             Enter(Phase.Closing, "Closing the second desktop", "Your programs get a few seconds to close.");
             if (_link.HasHelper) _link.Send(new LinkMessage { Type = LinkMessage.End });
@@ -123,7 +166,8 @@ namespace Backshift.App
         {
             _timer.Dispose();
             _view?.Dispose();
-            KeepAwake(false);
+            _standby = false;
+            UpdateAwake();
         }
 
         private void Connect()
@@ -171,14 +215,16 @@ namespace Backshift.App
                 return;
             }
             RunningSince = DateTime.UtcNow;
-            KeepAwake(_file.Settings.KeepAwake);
+            UpdateAwake();
             Enter(Phase.Running, null, null);
         }
 
         private void OnReceived(LinkMessage message)
         {
             if (message.Type != LinkMessage.StatusReport || message.Status == null) return;
+            string stopped = Phase == Phase.Running ? Alerts.About(_file.Settings.Programs, Statuses, message.Status) : null;
             Statuses = message.Status;
+            if (stopped != null) Trouble?.Invoke("Something stopped in the second desktop", stopped);
             Changed?.Invoke();
         }
 
@@ -205,12 +251,32 @@ namespace Backshift.App
                 Say("Reconnecting", problem);
                 return;
             }
-            if (problem == null) TurnOff("The second desktop was signed out", null, false);
+            if (problem == null)
+            {
+                TurnOff("The second desktop was signed out", null, false);
+                Trouble?.Invoke("The second desktop was signed out", "Your programs in it are closed.");
+            }
             else TurnOff("Lost the second desktop", problem, true);
         }
 
         private void Tick(DateTime now)
         {
+            if (_clearBy != null)
+            {
+                if (ChildSession.Id == null)
+                {
+                    _clearBy = null;
+                    Enter(Phase.Opening, "Opening the second desktop",
+                        "If Windows asks for a password, type your account password. A PIN won't work there.");
+                    Connect();
+                }
+                else if (now >= _clearBy)
+                {
+                    _clearBy = null;
+                    TurnOff("An old second desktop won't close", "Restart your PC, then press Start.", true);
+                }
+                return;
+            }
             if (_reconnectAt != null && now >= _reconnectAt && Phase != Phase.Closing)
             {
                 _reconnectAt = null;
@@ -247,9 +313,15 @@ namespace Backshift.App
             // Explorer running in there is as good a sign as the control's own event.
             int? session = _preview ? null : ChildSession.Id;
             if (session != null && InsideLauncher.IsReady(session.Value)) OnSignedIn();
-            else if (Phase == Phase.Opening && now - _phaseSince > SlowSignIn)
-                Say("Still opening", "Look for a Windows sign-in prompt. It may be behind another window.");
+            else if (Phase == Phase.Opening && now - _phaseSince > SlowSignIn && Title != StillOpening)
+            {
+                const string advice = "Look for a Windows sign-in prompt. It may be behind another window.";
+                Say(StillOpening, advice);
+                Trouble?.Invoke("The second desktop is still opening", advice);
+            }
         }
+
+        private const string StillOpening = "Still opening";
 
         private void FinishClosing(DateTime now)
         {
@@ -319,7 +391,7 @@ namespace Backshift.App
             Statuses = new ProgramStatus[0];
             _view.TakesInput = false;
             _view.Dispose();
-            KeepAwake(false);
+            UpdateAwake();
             Enter(Phase.Off, title, detail, isProblem);
         }
 
@@ -332,13 +404,18 @@ namespace Backshift.App
 
         private void Say(string title, string detail, bool isProblem = false)
         {
+            bool isNew = isProblem && (!IsProblem || Title != title);
             Title = title;
             Detail = detail;
             IsProblem = isProblem;
             Changed?.Invoke();
+            if (isNew) Trouble?.Invoke(title, detail);
         }
 
-        private static void KeepAwake(bool awake) =>
+        private void UpdateAwake()
+        {
+            bool awake = _standby || (RunningSince != null && _file.Settings.KeepAwake);
             Native.SetThreadExecutionState(Native.ES_CONTINUOUS | (awake ? Native.ES_SYSTEM_REQUIRED : 0));
+        }
     }
 }

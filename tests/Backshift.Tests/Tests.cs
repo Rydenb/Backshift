@@ -279,7 +279,299 @@ internal static class Tests
         Same("Reopened 4 times", Say.Reopened(4));
     }
 
+    // ---- Start keys and restarts ----
+
+    public static void Start_key_is_pressed_once_after_its_wait()
+    {
+        var fake = new FakeStarter { AppearsLate = true };
+        var runner = new ProgramRunner(new ProgramEntry { Target = "a.exe", StartKey = "F1", StartKeyDelaySeconds = 10 }, fake);
+        runner.StartAt(T0);
+        runner.Tick(T0);
+        runner.Tick(T0.AddSeconds(30));
+        Same(0, fake.Keys.Count);
+        fake.Last.IsRunning = true;
+        runner.Tick(T0.AddSeconds(31));
+        runner.Tick(T0.AddSeconds(40));
+        Same(0, fake.Keys.Count);
+        for (int second = 41; second < 100; second++) runner.Tick(T0.AddSeconds(second));
+        Same("F1", string.Join(",", fake.Keys));
+    }
+
+    public static void Start_key_is_pressed_again_after_a_reopen()
+    {
+        var fake = new FakeStarter();
+        var runner = new ProgramRunner(new ProgramEntry { Target = "a.exe", StartKey = "F1", StartKeyDelaySeconds = 0, KeepOpen = true }, fake);
+        runner.StartAt(T0);
+        for (int second = 0; second < 5; second++) runner.Tick(T0.AddSeconds(second));
+        fake.Last.IsRunning = false;
+        for (int second = 200; second < 210; second++) runner.Tick(T0.AddSeconds(second));
+        Same(2, fake.Starts);
+        Same(2, fake.Keys.Count);
+    }
+
+    public static void Start_key_is_not_pressed_for_a_closed_program()
+    {
+        var fake = new FakeStarter();
+        var runner = new ProgramRunner(new ProgramEntry { Target = "a.exe", StartKey = "F1" }, fake);
+        runner.StartAt(T0);
+        runner.Tick(T0);
+        runner.Tick(T0.AddSeconds(1));
+        runner.Close(T0.AddSeconds(2));
+        for (int second = 3; second < 60; second++) runner.Tick(T0.AddSeconds(second));
+        Same(ProgramState.Off, runner.Status.State);
+        Same(0, fake.Keys.Count);
+    }
+
+    public static void Start_key_works_without_a_process_to_follow()
+    {
+        var fake = new FakeStarter { NoProcess = true };
+        var runner = new ProgramRunner(new ProgramEntry { Target = "a.lnk", StartKey = "F1", StartKeyDelaySeconds = 5 }, fake);
+        runner.StartAt(T0);
+        for (int second = 0; second < 20; second++) runner.Tick(T0.AddSeconds(second));
+        Same(1, fake.Keys.Count);
+    }
+
+    public static void Key_names_have_codes()
+    {
+        Same((ushort)0x70, StartKey.CodeOf("F1"));
+        Same((ushort)0x7B, StartKey.CodeOf("f12"));
+        Same((ushort)0, StartKey.CodeOf("F13"));
+        Same((ushort)0, StartKey.CodeOf(null));
+        Same(true, StartKey.Names.All(n => StartKey.CodeOf(n) != 0));
+        Same(false, StartKey.IsExtended(StartKey.CodeOf("F1")));
+        Same(true, StartKey.IsExtended(StartKey.CodeOf("Home")));
+    }
+
+    public static void Macro_restarts_after_the_game_was_reopened()
+    {
+        FakeStarter gameStarter = new FakeStarter(), macroStarter = new FakeStarter();
+        List<ProgramRunner> both = GameAndMacro(gameStarter, macroStarter);
+        gameStarter.Last.IsRunning = false;
+        for (int second = 300; second < 319; second++) ProgramRunner.TickAll(both, T0.AddSeconds(second));
+        Same(1, gameStarter.Starts);
+        FakeProgram oldMacro = macroStarter.Last;
+        Same(false, oldMacro.Asked);
+        for (int second = 319; second < 335; second++) ProgramRunner.TickAll(both, T0.AddSeconds(second));
+        Same(2, gameStarter.Starts);
+        Same(true, oldMacro.Asked);
+        Same(1, macroStarter.Starts);
+        for (int second = 335; second < 400; second++) ProgramRunner.TickAll(both, T0.AddSeconds(second));
+        Same(2, macroStarter.Starts);
+        Same(ProgramState.Running, both[1].Status.State);
+        Same(2, gameStarter.Starts);
+    }
+
+    public static void A_game_the_macro_reopened_itself_is_left_alone()
+    {
+        FakeStarter gameStarter = new FakeStarter(), macroStarter = new FakeStarter();
+        List<ProgramRunner> both = GameAndMacro(gameStarter, macroStarter);
+        gameStarter.Last.IsRunning = false;
+        for (int second = 300; second < 310; second++) ProgramRunner.TickAll(both, T0.AddSeconds(second));
+        gameStarter.Last.IsRunning = true;
+        for (int second = 310; second < 400; second++) ProgramRunner.TickAll(both, T0.AddSeconds(second));
+        Same(1, gameStarter.Starts);
+        Same(1, macroStarter.Starts);
+        Same(0, both[0].Status.Reopened);
+        Same(ProgramState.Running, both[0].Status.State);
+    }
+
+    public static void Stopping_cancels_a_restart()
+    {
+        FakeStarter gameStarter = new FakeStarter(), macroStarter = new FakeStarter();
+        List<ProgramRunner> both = GameAndMacro(gameStarter, macroStarter);
+        gameStarter.Last.IsRunning = false;
+        int second = 300;
+        for (; !both[1].IsClosing; second++) ProgramRunner.TickAll(both, T0.AddSeconds(second));
+        foreach (ProgramRunner runner in both) runner.Close(T0.AddSeconds(second));
+        for (int end = second + 200; second < end; second++) ProgramRunner.TickAll(both, T0.AddSeconds(second));
+        Same(1, macroStarter.Starts);
+        Same(ProgramState.Off, both[1].Status.State);
+    }
+
+    // ---- Schedule ----
+
+    public static void Shift_can_run_past_midnight()
+    {
+        // January 1, 2026 is a Thursday.
+        var schedule = new Schedule { On = true, Start = 23 * 60, Stop = 7 * 60, Days = 1 << (int)DayOfWeek.Thursday };
+        DateTime start = new DateTime(2026, 1, 1, 23, 0, 0);
+        Same(null, schedule.ShiftAt(start.AddSeconds(-1)));
+        Same(start, schedule.ShiftAt(start));
+        Same(start, schedule.ShiftAt(start.AddHours(7.9)));
+        Same(null, schedule.ShiftAt(start.AddHours(8)));
+        Same(null, schedule.ShiftAt(start.AddDays(1)));
+        Same(start.AddDays(7), schedule.NextStart(start));
+        Same(start, schedule.NextStart(start.AddHours(-1)));
+    }
+
+    public static void Schedule_that_makes_no_sense_never_starts()
+    {
+        DateTime now = new DateTime(2026, 1, 1, 23, 30, 0);
+        foreach (var schedule in new[] { new Schedule(), new Schedule { On = true, Days = 0 }, new Schedule { On = true, Start = 60, Stop = 60 } })
+        {
+            Same(null, schedule.ShiftAt(now));
+            Same(null, schedule.NextStart(now));
+        }
+    }
+
+    public static void Schedule_starts_and_stops_once()
+    {
+        var schedule = new Schedule { On = true };
+        var keeper = new ShiftKeeper();
+        DateTime evening = new DateTime(2026, 1, 1, 22, 0, 0);
+        bool isOff = true;
+        var orders = new List<string>();
+        for (int minute = 0; minute < 24 * 60; minute++)
+        {
+            DateTime now = evening.AddMinutes(minute);
+            Order order = keeper.Decide(now, schedule, isOff);
+            if (order == Order.None) continue;
+            isOff = order == Order.Stop;
+            orders.Add(order + " " + now.ToString("HH:mm"));
+        }
+        Same("Start 23:00, Stop 07:00", string.Join(", ", orders));
+    }
+
+    public static void Stopped_shift_stays_stopped_and_failed_one_is_retried()
+    {
+        var schedule = new Schedule { On = true };
+        DateTime start = new DateTime(2026, 1, 1, 23, 0, 0);
+
+        var stopped = new ShiftKeeper();
+        Same(Order.Start, stopped.Decide(start, schedule, true));
+        stopped.Settle(start.AddMinutes(30), schedule);
+        for (int minute = 30; minute < 24 * 60; minute++) Same(Order.None, stopped.Decide(start.AddMinutes(minute), schedule, true));
+        Same(Order.Start, stopped.Decide(start.AddDays(1), schedule, true));
+
+        var failing = new ShiftKeeper();
+        int starts = 0;
+        for (int minute = 0; minute < 8 * 60; minute++)
+            if (failing.Decide(start.AddMinutes(minute), schedule, true) == Order.Start) starts++;
+        Same(4, starts);
+    }
+
+    public static void Switching_the_schedule_off_leaves_things_running()
+    {
+        var schedule = new Schedule { On = true };
+        var keeper = new ShiftKeeper();
+        DateTime start = new DateTime(2026, 1, 1, 23, 0, 0);
+        keeper.Decide(start, schedule, true);
+        schedule.On = false;
+        Same(Order.None, keeper.Decide(start.AddHours(1), schedule, false));
+        Same(Order.None, keeper.Decide(start.AddHours(9), schedule, false));
+    }
+
+    // ---- Presets, alerts and colors ----
+
+    public static void Presets_keep_their_own_setup()
+    {
+        var settings = new Settings();
+        settings.AddPreset("Night");
+        Same("Everyday,Night", string.Join(",", settings.Presets.Select(p => p.Name)));
+        Same("Night", settings.CurrentPreset);
+        settings.Width = 1280;
+        settings.Height = 720;
+        settings.Programs.Add(new ProgramEntry { Name = "Macro", Target = "a.exe" });
+        settings.SwitchTo("Everyday");
+        Same(1920, settings.Width);
+        Same(1, settings.Programs.Count);
+
+        settings.SwitchTo("Night");
+        settings.StorePreset();
+        settings = Json.Read<Settings>(Json.Write(settings));
+        Same("Night", settings.CurrentPreset);
+        Same(2, settings.Programs.Count);
+        // Edits after loading have to reach the preset, too.
+        settings.Programs.Clear();
+        settings.SwitchTo("Everyday");
+        settings.SwitchTo("Night");
+        Same(0, settings.Programs.Count);
+        Same(1280, settings.Width);
+    }
+
+    public static void Renaming_and_removing_presets_updates_the_schedule()
+    {
+        var settings = new Settings();
+        settings.AddPreset("Everyday");
+        Same(2, settings.Presets.Select(p => p.Name).Distinct().Count());
+        settings.Schedule.Preset = "Everyday";
+        settings.RenamePreset("Night");
+        Same("Night", settings.Schedule.Preset);
+        settings.RemovePreset();
+        Same("", settings.Schedule.Preset);
+        Same("Before", settings.CurrentPreset);
+        settings.RemovePreset();
+        Same(1, settings.Presets.Count);
+        Same(false, settings.SwitchTo("Night"));
+    }
+
+    public static void Settings_from_the_first_version_still_load()
+    {
+        Settings settings = Json.Read<Settings>("{\"width\":1280,\"height\":720,\"programs\":[{\"target\":\"a.exe\"}]}");
+        Same(true, settings.Alerts);
+        Same(false, settings.Schedule.On);
+        Same(0, settings.Presets.Count);
+        Same(0, settings.StopAfterMinutes);
+        Same("", settings.Programs[0].StartKey);
+        Same(10, settings.Programs[0].StartKeyDelaySeconds);
+        Same(false, settings.Programs[0].IsOff);
+        Same(Schedule.EveryDay, Json.Read<Settings>("{\"schedule\":{\"on\":true}}").Schedule.Days);
+    }
+
+    public static void Alerts_name_what_stopped_only_once()
+    {
+        var entries = new List<ProgramEntry> { new ProgramEntry { Id = "a", Name = "Game" }, new ProgramEntry { Id = "b", Name = "Macro" } };
+        ProgramStatus[] running = { new ProgramStatus { Id = "a", State = ProgramState.Running }, new ProgramStatus { Id = "b", State = ProgramState.Running } };
+        ProgramStatus[] trouble = { new ProgramStatus { Id = "a", State = ProgramState.Closed }, new ProgramStatus { Id = "b", State = ProgramState.Failed, Note = "File not found" } };
+        ProgramStatus[] off = { new ProgramStatus { Id = "a", State = ProgramState.Off }, new ProgramStatus { Id = "b", State = ProgramState.Waiting } };
+        Same("Game closed.\nMacro: File not found.", Alerts.About(entries, running, trouble));
+        Same(null, Alerts.About(entries, trouble, trouble));
+        Same(null, Alerts.About(entries, running, off));
+    }
+
+    public static void Every_palette_is_readable()
+    {
+        foreach (Palette p in Palette.All)
+        {
+            // Repainting looks colors up by value, so no two may be the same.
+            Same(p.Colors.Length, p.Colors.Distinct().Count());
+            foreach (int back in new[] { p.Case, p.CaseDark, p.CaseLight, p.Floor, p.Ribbon, p.RibbonDark }) Readable(p, p.Light, back);
+            foreach (int back in new[] { p.Case, p.Floor }) { Readable(p, p.Steel, back); Readable(p, p.RedOnCase, back); }
+            foreach (int text in new[] { p.Ink, p.InkSoft, p.Red, 0x000000 }) Readable(p, text, p.Card);
+        }
+    }
+
+    private static void Readable(Palette palette, int text, int back)
+    {
+        double a = Brightness(text), b = Brightness(back);
+        double contrast = (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
+        if (contrast < 4.5) throw new Exception(palette.Name + ": " + text.ToString("X6") + " on " + back.ToString("X6") + " is " + contrast.ToString("0.00"));
+    }
+
+    private static double Brightness(int rgb)
+    {
+        double Part(int shift)
+        {
+            double c = ((rgb >> shift) & 0xFF) / 255.0;
+            return c <= 0.03928 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
+        }
+        return 0.2126 * Part(16) + 0.7152 * Part(8) + 0.0722 * Part(0);
+    }
+
     // ---- Helpers ----
+
+    /// <summary>A game and a macro that restarts along with it, both running for a while.</summary>
+    private static List<ProgramRunner> GameAndMacro(FakeStarter gameStarter, FakeStarter macroStarter)
+    {
+        var both = new List<ProgramRunner>
+        {
+            new ProgramRunner(new ProgramEntry { Target = "roblox://placeId=1", KeepOpen = true }, gameStarter),
+            new ProgramRunner(new ProgramEntry { Target = "a.exe", KeepOpen = true, RestartAlong = true, DelaySeconds = 20 }, macroStarter)
+        };
+        foreach (ProgramRunner runner in both) runner.StartAt(T0);
+        for (int second = 0; second < 300; second++) ProgramRunner.TickAll(both, T0.AddSeconds(second));
+        return both;
+    }
 
     private static ProgramRunner Started(FakeStarter fake, bool keepOpen)
     {
@@ -301,7 +593,10 @@ internal static class Tests
         public bool DiesAtOnce, AppearsLate, NoProcess;
         public string Problem;
         public int Starts;
+        public readonly List<string> Keys = new List<string>();
         public FakeProgram Last;
+
+        public void PressKey(string key) => Keys.Add(key);
 
         public IStartedProgram Start(ProgramEntry entry)
         {
