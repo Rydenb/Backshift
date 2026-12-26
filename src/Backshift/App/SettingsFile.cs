@@ -22,6 +22,7 @@ namespace Backshift.App
         {
             try
             {
+                Settings.StorePreset();
                 Directory.CreateDirectory(Path.GetDirectoryName(_path));
                 // Written next to the old file first, so a crash halfway can't leave half a file.
                 string draft = _path + ".new";

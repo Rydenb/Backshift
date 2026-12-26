@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -41,6 +42,37 @@ namespace Backshift.Windows
                 if (id == 0 || id == uint.MaxValue || id == (uint)Current) return null;
                 return (int)id;
             }
+        }
+
+        /// <summary>
+        /// The person's own programs in that session, by process name. Leaves out what belongs to Windows,
+        /// and what this app isn't allowed to look at.
+        /// </summary>
+        public static List<string> ProgramsIn(int session)
+        {
+            string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows) + @"\";
+            var names = new List<string>();
+            foreach (Process process in Process.GetProcesses())
+            {
+                using (process)
+                {
+                    try
+                    {
+                        if (process.SessionId != session) continue;
+                        string path = process.MainModule.FileName;
+                        bool isWindows = path.StartsWith(windows, StringComparison.OrdinalIgnoreCase) ||
+                            path.IndexOf(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            path.IndexOf(@"\Microsoft\Edge", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            string.Equals(path, Application.ExecutablePath, StringComparison.OrdinalIgnoreCase);
+                        if (!isWindows && !names.Contains(process.ProcessName)) names.Add(process.ProcessName);
+                    }
+                    catch (Exception ex) when (ex is Win32Exception || ex is InvalidOperationException)
+                    {
+                        // Belongs to Windows or an administrator, or has just closed.
+                    }
+                }
+            }
+            return names;
         }
 
         /// <summary>Signs out the second desktop, ending everything in it.</summary>

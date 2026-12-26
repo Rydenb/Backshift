@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -22,7 +23,9 @@ namespace Backshift.App
 
         private readonly Panel _header = new Panel { Dock = DockStyle.Top, BackColor = Theme.Case };
         private readonly Label _state = new Label { AutoSize = true, ForeColor = Theme.Light, Font = Theme.Stamp(13) };
-        private readonly Label _hint = new Label { AutoSize = true, ForeColor = Theme.Steel, Font = Theme.Text(9.75f) };
+        private readonly Label _hint = new Label { AutoEllipsis = true, ForeColor = Theme.Steel, Font = Theme.Text(9.75f) };
+        private readonly ClockButton _presets = new ClockButton("Presets", ButtonLook.Quiet);
+        private readonly ClockButton _schedule = new ClockButton("Schedule", ButtonLook.Quiet);
         private readonly ClockButton _toCorner = new ClockButton("Corner", ButtonLook.Quiet);
         private readonly ClockButton _hide = new ClockButton("Hide", ButtonLook.Quiet);
         private readonly ClockButton _settings = new ClockButton("Settings", ButtonLook.Quiet);
@@ -36,6 +39,12 @@ namespace Backshift.App
 
         private readonly NotifyIcon _tray = new NotifyIcon();
         private readonly Timer _focusCheck = new Timer { Interval = 200 };
+        private readonly Timer _timeCheck = new Timer { Interval = 1000 };
+        private readonly ShiftKeeper _keeper = new ShiftKeeper();
+        private AfterStop _afterStop = AfterStop.Nothing;
+        private bool _hasNews;
+        private string _leftover;
+        private Action _stageSecond;
 
         private bool _corner, _parked, _parking, _saidWhereItWent, _controlTaken, _quitWhenOff, _askingWindows;
         private Phase _shownPhase = Phase.Off;
@@ -59,7 +68,7 @@ namespace Backshift.App
             KeyPreview = true;
 
             _header.Height = Theme.S(48);
-            _header.Controls.AddRange(new Control[] { _state, _hint, _toCorner, _hide, _settings });
+            _header.Controls.AddRange(new Control[] { _state, _hint, _presets, _schedule, _toCorner, _hide, _settings });
             _header.Layout += (s, e) => LayoutHeader();
             _strip.Height = Theme.S(34);
             _strip.Controls.AddRange(new Control[] { _counter, _openFull, _hideCorner });
@@ -71,25 +80,28 @@ namespace Backshift.App
             _link.ShowRequested += BringBack;
             _desktop = new SecondDesktop(file, _link, preview);
             _desktop.Changed += Refresh;
+            _desktop.Trouble += Notify;
 
+            _presets.Click += (s, e) => ShowPresetMenu();
+            _schedule.Click += (s, e) => ShowSchedule();
             _toCorner.Click += (s, e) => GoToCorner();
             _openFull.Click += (s, e) => LeaveCorner();
             _hide.Click += (s, e) => Park();
             _hideCorner.Click += (s, e) => Park();
             _settings.Click += (s, e) => ShowSettings();
             _rack.Main.Click += (s, e) => Start();
-            _rack.Stop.Click += (s, e) => _desktop.Close();
+            _rack.Stop.Click += (s, e) => StopByHand();
             _rack.Add.Click += (s, e) => EditProgram(new ProgramEntry { KeepOpen = true, DelaySeconds = 20 }, true);
             _rack.CardClicked += ShowCardMenu;
             _stage.Action.Click += (s, e) => StageAction();
-            _stage.Second.Click += (s, e) => System.Diagnostics.Process.Start(
-                new System.Diagnostics.ProcessStartInfo(Log.Folder) { UseShellExecute = true });
+            _stage.Second.Click += (s, e) => _stageSecond?.Invoke();
             _stage.MouseDown += OnStageMouseDown;
             _stage.MouseDoubleClick += (s, e) => { if (_corner) LeaveCorner(); };
             foreach (Control outside in new Control[] { _header, _state, _hint, _rack })
                 outside.MouseDown += (s, e) => ReleaseControl();
             Deactivate += (s, e) => ReleaseControl();
             _focusCheck.Tick += (s, e) => CheckFocus();
+            _timeCheck.Tick += (s, e) => CheckTimes();
 
             SetUpTray();
             _rack.Fill(_file.Settings.Programs);
@@ -101,7 +113,9 @@ namespace Backshift.App
             base.OnLoad(e);
             _desktop.Attach(_preview ? (IDesktopView)new PreviewView(_stage.Picture) : new RemoteDesktopView(_stage.Picture));
             _link.Listen();
+            FindLeftover();
             Refresh();
+            _timeCheck.Start();
             (_rack.Main.Enabled ? _rack.Main : _stage.Action).Select();
         }
 
@@ -114,7 +128,15 @@ namespace Backshift.App
             bool on = phase == Phase.Opening || phase == Phase.Running;
             bool canStart = _preview || (!ChildSession.IsHomeEdition && ChildSession.IsAllowed);
 
-            _rack.Main.Enabled = canStart && _file.Settings.Programs.Count > 0;
+            bool turnedOff = phase == Phase.Off && _shownPhase != Phase.Off;
+            if (turnedOff)
+            {
+                // Signed out or stopped on purpose. After a failure the schedule may try again.
+                if (!_desktop.IsProblem) _keeper.Settle(DateTime.Now, _file.Settings.Schedule);
+                FindLeftover();
+            }
+
+            _rack.Main.Enabled = canStart && _file.Settings.Programs.Any(p => !p.IsOff);
             _rack.Stop.Enabled = on;
             _rack.Main.Visible = phase == Phase.Off;
             _rack.Stop.Visible = phase != Phase.Off;
@@ -130,14 +152,17 @@ namespace Backshift.App
             TimeSpan time = _desktop.RunningSince == null ? TimeSpan.Zero : DateTime.UtcNow - _desktop.RunningSince.Value;
             SetText(_state, phase == Phase.Off ? "Off" : phase == Phase.Opening ? "Opening" : phase == Phase.Closing ? "Closing"
                 : "Running for " + Say.Duration(time));
+            SetText(_presets, _file.Settings.Presets.Count == 0 ? "Presets" : "Preset: " + _file.Settings.CurrentPreset);
             SetText(_counter, Say.Counter(time));
-            SetText(_hint, !_desktop.HasPicture ? ""
+            SetText(_hint, phase == Phase.Off ? NextStart()
+                : !_desktop.HasPicture ? ""
                 : _desktop.Title != null ? _desktop.Title + (_desktop.Detail == null ? "" : ". " + _desktop.Detail)
-                : _desktop.TakesInput ? "Your mouse and keyboard are in the second desktop. Click outside the picture to take them back."
-                : "Click the picture to use it.");
+                : _desktop.TakesInput ? "You're in the second desktop. Click outside the picture to leave it."
+                : StopsIn(time) ?? "Click the picture to use it.");
+            _header.PerformLayout();
             _hint.ForeColor = _desktop.IsProblem ? Theme.RedOnCase : Theme.Steel;
             _tray.Text = phase == Phase.Running ? "Backshift, running for " + Say.Duration(time) : "Backshift";
-            _tray.Visible = phase != Phase.Off || _parked;
+            _tray.Visible = StaysUp || _parked || _hasNews;
 
             if (_desktop.HasPicture) _stage.ShowPicture();
             else ShowStageMessage(phase, canStart);
@@ -146,11 +171,40 @@ namespace Backshift.App
             {
                 if (_corner) LeaveCorner();
                 if (_quitWhenOff) BeginInvoke((Action)Close);
+                else if (turnedOff && _afterStop != AfterStop.Nothing) BeginInvoke((Action)RestPc);
             }
         }
 
+        /// <summary>True while minimizing would get in the way of something that's running or about to.</summary>
+        private bool StaysUp => _desktop.Phase != Phase.Off || _file.Settings.Schedule.On;
+
+        private string NextStart()
+        {
+            DateTime now = DateTime.Now;
+            DateTime? next = _file.Settings.Schedule.NextStart(now);
+            return next == null ? "" : "Starts " + Say.Moment(next.Value, now);
+        }
+
+        private string StopsIn(TimeSpan running)
+        {
+            int minutes = _file.Settings.StopAfterMinutes;
+            return minutes == 0 || _desktop.Phase != Phase.Running ? null
+                : "Stops in " + Say.Duration(TimeSpan.FromMinutes(minutes) - running) + ". Click the picture to use it.";
+        }
+
+        /// <summary>Looks for a second desktop that stayed open without this window, and what's in it.</summary>
+        private void FindLeftover()
+        {
+            int? session = _preview ? null : ChildSession.Id;
+            _leftover = session == null ? null : string.Join(", ", ChildSession.ProgramsIn(session.Value));
+        }
+
+        private static void OpenLogFolder() => System.Diagnostics.Process.Start(
+            new System.Diagnostics.ProcessStartInfo(Log.Folder) { UseShellExecute = true });
+
         private void ShowStageMessage(Phase phase, bool canStart)
         {
+            _stageSecond = OpenLogFolder;
             if (phase != Phase.Off || _desktop.Title != null)
             {
                 bool retry = phase == Phase.Off && _desktop.IsProblem;
@@ -163,10 +217,16 @@ namespace Backshift.App
                 _stage.ShowMessage("Allow the second desktop first",
                     "Windows keeps this off until an administrator turns it on. You only need to do this once.", false,
                     _askingWindows ? null : "Allow second desktop", null);
-            else if (!_preview && ChildSession.Id != null)
-                _stage.ShowMessage("Your second desktop is still open", "Press Start to see it again.", false, null, null);
+            else if (!string.IsNullOrEmpty(_leftover) && ChildSession.Id != null)
+            {
+                _stageSecond = _desktop.CloseLeftover;
+                _stage.ShowMessage("Your second desktop is still open",
+                    "Open in there: " + _leftover + ". Press Start to see it again.", false, null, "Close it");
+            }
             else if (_file.Settings.Programs.Count == 0)
                 _stage.ShowMessage("Add your macro to begin", "It opens in a second desktop with its own mouse and keyboard, so you keep yours.", false, null, null);
+            else if (_file.Settings.Programs.All(p => p.IsOff))
+                _stage.ShowMessage("Every program is switched off", "Click a card below and choose Open it on Start.", false, null, null);
             else
                 _stage.ShowMessage("Your macro works here. You keep your mouse.",
                     "Start opens a second desktop with the programs below. Add your macro first if it isn't there yet.", false, null, null);
@@ -181,15 +241,18 @@ namespace Backshift.App
         {
             int middle = _header.Height / 2, x = Theme.S(20);
             _state.Location = new Point(x, middle - _state.Height / 2);
-            _hint.Location = new Point(x + _state.Width + Theme.S(12), middle - _hint.Height / 2 + 1);
+            int hintLeft = x + _state.Width + Theme.S(12);
             x = _header.Width - Theme.S(12);
-            foreach (ClockButton button in new[] { _settings, _hide, _toCorner })
+            foreach (ClockButton button in new[] { _settings, _hide, _toCorner, _schedule, _presets })
             {
-                button.Size = new Size(TextRenderer.MeasureText(button.Text, button.Font).Width + Theme.S(24), Theme.S(32));
+                int width = TextRenderer.MeasureText(button.Text, button.Font).Width + Theme.S(24);
+                button.Size = new Size(Math.Min(width, Theme.S(190)), Theme.S(32));
                 x -= button.Width;
                 button.Location = new Point(x, middle - button.Height / 2);
                 x -= Theme.S(2);
             }
+            int hintHeight = TextRenderer.MeasureText("X", _hint.Font).Height;
+            _hint.SetBounds(hintLeft, middle - hintHeight / 2 + 1, Math.Max(0, x - hintLeft - Theme.S(8)), hintHeight);
         }
 
         private void LayoutStrip()
@@ -209,8 +272,149 @@ namespace Backshift.App
 
         private void Start()
         {
+            _afterStop = AfterStop.Nothing;
             _stage.Shape = new Size(_file.Settings.Width, _file.Settings.Height);
             _desktop.Open();
+        }
+
+        private void StopByHand()
+        {
+            _afterStop = AfterStop.Nothing;
+            _keeper.Settle(DateTime.Now, _file.Settings.Schedule);
+            _desktop.Close();
+        }
+
+        private void StopAtSetTime(string reason)
+        {
+            // Already being stopped by hand, so the PC should stay on.
+            if (_desktop.Phase == Phase.Closing) return;
+            Log.Write(reason);
+            _keeper.Settle(DateTime.Now, _file.Settings.Schedule);
+            _desktop.Close();
+            _afterStop = _file.Settings.AfterStop;
+        }
+
+        /// <summary>Once a second: is it time to start or stop?</summary>
+        private void CheckTimes()
+        {
+            Settings settings = _file.Settings;
+            Schedule schedule = settings.Schedule;
+            _desktop.Standby = schedule.On && settings.KeepAwake;
+
+            bool switches = schedule.Preset.Length > 0 && settings.HasPreset(schedule.Preset) && schedule.Preset != settings.CurrentPreset;
+            // An open dialog is editing the current preset, so don't swap it from under them.
+            bool canStart = (_preview || (!ChildSession.IsHomeEdition && ChildSession.IsAllowed)) && (!switches || CanFocus);
+            if (_desktop.Phase != Phase.Off || canStart)
+            {
+                Order order = _keeper.Decide(DateTime.Now, schedule, _desktop.Phase == Phase.Off);
+                if (order == Order.Stop) StopAtSetTime("The schedule ends here");
+                if (order == Order.Start)
+                {
+                    Log.Write("The schedule starts here");
+                    if (switches) SwitchPreset(schedule.Preset);
+                    if (settings.Programs.Any(p => !p.IsOff)) Start();
+                }
+            }
+
+            if (_desktop.Phase == Phase.Running && settings.StopAfterMinutes > 0 && _desktop.RunningSince != null &&
+                DateTime.UtcNow - _desktop.RunningSince.Value >= TimeSpan.FromMinutes(settings.StopAfterMinutes))
+                StopAtSetTime("Time's up after " + settings.StopAfterMinutes + " minutes");
+
+            if (_desktop.Phase == Phase.Off) Refresh();
+        }
+
+        private void RestPc()
+        {
+            AfterStop what = _afterStop;
+            _afterStop = AfterStop.Nothing;
+            using (var dialog = new CountdownDialog(what))
+            {
+                if (dialog.ShowDialog() != DialogResult.OK) return;
+            }
+            // Started again in the meantime, by hand or by the schedule.
+            if (_desktop.Phase != Phase.Off) return;
+            Log.Write("After stopping: " + what);
+            if (what == AfterStop.Sleep) Application.SetSuspendState(PowerState.Suspend, false, false);
+            // Without a delay, because Windows only forces open programs to close when there is one.
+            else System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("shutdown.exe", "/s /t 0") { UseShellExecute = false, CreateNoWindow = true });
+        }
+
+        /// <summary>Shows a Windows notification, unless the person is looking at this window already.</summary>
+        private void Notify(string title, string text)
+        {
+            if (!_file.Settings.Alerts || (Form.ActiveForm != null && !_parked)) return;
+            _hasNews = true;
+            _tray.Visible = true;
+            _tray.ShowBalloonTip(10000, title, string.IsNullOrEmpty(text) ? "Click to open Backshift." : text, ToolTipIcon.Warning);
+        }
+
+        private void ShowSchedule()
+        {
+            using (var dialog = new ScheduleDialog(_file.Settings))
+            {
+                if (dialog.ShowDialog(this) == DialogResult.OK) _file.Save();
+            }
+            Refresh();
+        }
+
+        private void ShowPresetMenu()
+        {
+            Settings settings = _file.Settings;
+            bool isOff = _desktop.Phase == Phase.Off;
+            var menu = new ContextMenuStrip();
+            foreach (Preset preset in settings.Presets)
+            {
+                string name = preset.Name;
+                var item = new ToolStripMenuItem(name.Replace("&", "&&"), null, (s, e) => SwitchPreset(name));
+                item.Checked = name == settings.CurrentPreset;
+                item.Enabled = isOff;
+                menu.Items.Add(item);
+            }
+            if (settings.Presets.Count > 0) menu.Items.Add(new ToolStripSeparator());
+            if (!isOff) menu.Items.Add("Press Stop first to change presets").Enabled = false;
+            menu.Items.Add("New preset from this one", null, (s, e) => NamePreset(true)).Enabled = isOff;
+            if (settings.Presets.Count > 0)
+            {
+                menu.Items.Add("Rename this one", null, (s, e) => NamePreset(false)).Enabled = isOff;
+                menu.Items.Add("Delete this one", null, (s, e) => DeletePreset()).Enabled = isOff && settings.Presets.Count > 1;
+            }
+            menu.Closed += (s, e) => BeginInvoke((Action)menu.Dispose);
+            menu.Show(_presets, new Point(0, _presets.Height));
+        }
+
+        private void SwitchPreset(string name)
+        {
+            if (_desktop.Phase == Phase.Off && _file.Settings.SwitchTo(name)) ShowPreset();
+        }
+
+        private void NamePreset(bool isNew)
+        {
+            Settings settings = _file.Settings;
+            using (var dialog = new NameDialog(isNew ? "New preset" : "Rename preset",
+                isNew ? "It starts as a copy. Each preset has its own programs, size, sound and stop time." : null,
+                isNew ? "" : settings.CurrentPreset, settings.HasPreset))
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK || _desktop.Phase != Phase.Off) return;
+                if (isNew) settings.AddPreset(dialog.Value);
+                else settings.RenamePreset(dialog.Value);
+            }
+            ShowPreset();
+        }
+
+        private void DeletePreset()
+        {
+            string name = _file.Settings.CurrentPreset;
+            if (MessageBox.Show(this, "Delete the preset \"" + name + "\" and its list of programs?", Text,
+                MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+            if (_desktop.Phase != Phase.Off || _file.Settings.CurrentPreset != name) return;
+            _file.Settings.RemovePreset();
+            ShowPreset();
+        }
+
+        private void ShowPreset()
+        {
+            _stage.Shape = new Size(_file.Settings.Width, _file.Settings.Height);
+            SaveList();
         }
 
         private async void StageAction()
@@ -234,6 +438,7 @@ namespace Backshift.App
             {
                 if (dialog.ShowDialog(this) == DialogResult.OK) _file.Save();
             }
+            Theme.Use(Palette.Named(_file.Settings.Look), this);
             Refresh();
         }
 
@@ -268,6 +473,13 @@ namespace Backshift.App
                 menu.Items.Add(new ToolStripSeparator());
             }
             menu.Items.Add("Edit", null, (s, e) => EditProgram(entry, false));
+            var opens = new ToolStripMenuItem("Open it on Start", null, (s, e) =>
+            {
+                entry.IsOff = !entry.IsOff;
+                SaveList();
+            });
+            opens.Checked = !entry.IsOff;
+            menu.Items.Add(opens);
             menu.Items.Add("Start it earlier", null, (s, e) => MoveProgram(place, -1)).Enabled = place > 0;
             menu.Items.Add("Start it later", null, (s, e) => MoveProgram(place, 1)).Enabled = place < list.Count - 1;
             menu.Items.Add(new ToolStripSeparator());
@@ -386,7 +598,7 @@ namespace Backshift.App
             _tray.Visible = true;
             if (_saidWhereItWent) return;
             _saidWhereItWent = true;
-            _tray.ShowBalloonTip(5000, "Still running", "Click here or on Backshift in the taskbar to see it again.", ToolTipIcon.None);
+            _tray.ShowBalloonTip(5000, _desktop.Phase == Phase.Off ? "Waiting for the schedule" : "Still running", "Click here or on Backshift in the taskbar to see it again.", ToolTipIcon.None);
         }
 
         private void BringBack()
@@ -400,6 +612,7 @@ namespace Backshift.App
                 if (!Screen.GetWorkingArea(spot).IntersectsWith(spot)) spot.Location = Screen.PrimaryScreen.WorkingArea.Location;
                 Native.SetWindowPos(Handle, _corner ? TopMostWindow : TopWindow, spot.X, spot.Y, 0, 0, Native.SWP_NOSIZE | Native.SWP_SHOWWINDOW);
             }
+            _hasNews = false;
             Activate();
             Refresh();
         }
@@ -418,7 +631,7 @@ namespace Backshift.App
 
         protected override void WndProc(ref Message m)
         {
-            bool isUp = _desktop != null && _desktop.Phase != Phase.Off;
+            bool isUp = _desktop != null && StaysUp;
             if (m.Msg == Native.WM_SYSCOMMAND && isUp)
             {
                 int command = (int)m.WParam.ToInt64() & 0xFFF0;
@@ -436,11 +649,17 @@ namespace Backshift.App
                 BeginInvoke((Action)BringBack);
         }
 
+        protected override void OnActivated(EventArgs e)
+        {
+            base.OnActivated(e);
+            _hasNews = false;
+        }
+
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
             // "Show desktop" minimizes without asking the window. Undo that and hide the safe way.
-            if (WindowState != FormWindowState.Minimized || _desktop == null || _desktop.Phase == Phase.Off) return;
+            if (WindowState != FormWindowState.Minimized || _desktop == null || !StaysUp) return;
             BeginInvoke((Action)(() =>
             {
                 Native.ShowWindow(Handle, Native.SW_SHOWNOACTIVATE);
@@ -455,7 +674,7 @@ namespace Backshift.App
             _tray.Icon = new Icon(Icon, SystemInformation.SmallIconSize);
             var menu = new ContextMenuStrip();
             menu.Items.Add("Show Backshift", null, (s, e) => BringBack());
-            menu.Items.Add("Stop second desktop", null, (s, e) => _desktop.Close());
+            menu.Items.Add("Stop second desktop", null, (s, e) => StopByHand());
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Close Backshift", null, (s, e) =>
             {
@@ -470,21 +689,22 @@ namespace Backshift.App
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             base.OnFormClosing(e);
-            if (e.Cancel || _desktop.Phase == Phase.Off || e.CloseReason != CloseReason.UserClosing) return;
+            if (e.Cancel || !StaysUp || _quitWhenOff && _desktop.Phase == Phase.Off || e.CloseReason != CloseReason.UserClosing) return;
             e.Cancel = true;
             if (_desktop.Phase == Phase.Closing)
             {
                 _quitWhenOff = true;
                 return;
             }
-            using (var dialog = new CloseDialog())
+            using (var dialog = new CloseDialog(_desktop.Phase == Phase.Off))
             {
                 dialog.ShowDialog(this);
                 if (dialog.Choice == CloseChoice.Hide) Park();
                 if (dialog.Choice != CloseChoice.Stop) return;
             }
             _quitWhenOff = true;
-            _desktop.Close();
+            if (_desktop.Phase == Phase.Off) e.Cancel = false;
+            else StopByHand();
         }
 
         protected override void Dispose(bool disposing)
@@ -494,6 +714,7 @@ namespace Backshift.App
                 _tray.Visible = false;
                 _tray.Dispose();
                 _focusCheck.Dispose();
+                _timeCheck.Dispose();
                 _desktop.Dispose();
             }
             base.Dispose(disposing);

@@ -27,7 +27,22 @@ namespace Backshift.Core
         /// <summary>Seconds to wait after the program before it in the list.</summary>
         [DataMember(Name = "delay")] public int DelaySeconds;
 
+        /// <summary>Stays on the list, but Start skips it.</summary>
+        [DataMember(Name = "off")] public bool IsOff;
+
+        /// <summary>A key to press once the program is up, from <see cref="Core.StartKey"/>. Empty for none.</summary>
+        [DataMember(Name = "startKey")] public string StartKey = "";
+        [DataMember(Name = "startKeyDelay")] public int StartKeyDelaySeconds = 10;
+
+        /// <summary>Close it and open it again when a program before it had to be reopened.</summary>
+        [DataMember(Name = "restartAlong")] public bool RestartAlong;
+
+        public bool IsLink => Target.Contains("://");
+
         private static string NewId() => Guid.NewGuid().ToString("N");
+
+        [OnDeserializing]
+        private void SetDefaults(StreamingContext context) => StartKeyDelaySeconds = 10;
 
         // The serializer skips the initializers above, so a missing field arrives as null.
         [OnDeserialized]
@@ -39,6 +54,8 @@ namespace Backshift.Core
             Arguments = Arguments ?? "";
             Watch = Watch ?? "";
             DelaySeconds = Math.Max(0, DelaySeconds);
+            StartKey = Core.StartKey.CodeOf(StartKey) == 0 ? "" : StartKey;
+            StartKeyDelaySeconds = Math.Max(0, StartKeyDelaySeconds);
         }
     }
 
@@ -71,8 +88,11 @@ namespace Backshift.Core
         [DataMember(Name = "note", EmitDefaultValue = false)] public string Note;
     }
 
+    /// <summary>What the PC does after Backshift stopped by itself.</summary>
+    internal enum AfterStop { Nothing, Sleep, ShutDown }
+
     [DataContract]
-    internal sealed class Settings
+    internal sealed partial class Settings
     {
         [DataMember(Name = "width")] public int Width;
         [DataMember(Name = "height")] public int Height;
@@ -82,7 +102,20 @@ namespace Backshift.Core
         /// <summary>Set by the app itself when its usual way into the second desktop failed.</summary>
         [DataMember(Name = "useRunOnce")] public bool UseRunOnce;
 
+        /// <summary>Show a Windows notification when something stops by itself.</summary>
+        [DataMember(Name = "alerts")] public bool Alerts;
+
+        /// <summary>0 keeps it running.</summary>
+        [DataMember(Name = "stopAfter")] public int StopAfterMinutes;
+        [DataMember(Name = "afterStop")] public AfterStop AfterStop;
+        [DataMember(Name = "schedule")] public Schedule Schedule;
+        [DataMember(Name = "look")] public string Look;
+
         [DataMember(Name = "programs")] public List<ProgramEntry> Programs;
+
+        /// <summary>Empty until the person makes a second setup.</summary>
+        [DataMember(Name = "presets")] public List<Preset> Presets;
+        [DataMember(Name = "preset")] public string CurrentPreset;
 
         public Settings()
         {
@@ -93,7 +126,8 @@ namespace Backshift.Core
                 {
                     Name = "Bee Swarm Simulator",
                     Target = RobloxLink.ForPlace(RobloxLink.BeeSwarmPlace),
-                    Watch = RobloxLink.PlayerProcess
+                    Watch = RobloxLink.PlayerProcess,
+                    KeepOpen = true
                 }
             };
         }
@@ -105,11 +139,27 @@ namespace Backshift.Core
             Width = 1920;
             Height = 1080;
             KeepAwake = true;
+            Alerts = true;
+            Schedule = new Schedule();
+            Look = "";
+            Presets = new List<Preset>();
+            CurrentPreset = "";
         }
 
         [OnDeserialized]
         private void FillGaps(StreamingContext context)
         {
+            Schedule = Schedule ?? new Schedule();
+            Look = Look ?? "";
+            Presets = Presets ?? new List<Preset>();
+            Presets.RemoveAll(p => p == null || string.IsNullOrEmpty(p.Name));
+            if (!HasPreset(CurrentPreset)) CurrentPreset = Presets.Count == 0 ? "" : Presets[0].Name;
+            Tidy();
+        }
+
+        private void Tidy()
+        {
+            StopAfterMinutes = Math.Max(0, StopAfterMinutes);
             if (Width < 800 || Width > 7680 || Height < 600 || Height > 4320)
             {
                 Width = 1920;

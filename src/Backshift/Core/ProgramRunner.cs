@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace Backshift.Core
 {
@@ -16,6 +18,9 @@ namespace Backshift.Core
     {
         /// <summary>Throws an exception whose message can be shown to the person.</summary>
         IStartedProgram Start(ProgramEntry entry);
+
+        /// <summary>Presses a key the way a person would, for whichever program listens to it.</summary>
+        void PressKey(string key);
     }
 
     /// <summary>
@@ -31,13 +36,18 @@ namespace Backshift.Core
         private static readonly TimeSpan TimeToClose = TimeSpan.FromSeconds(4);
         // Wait longer each time it closes early, then give up.
         private static readonly int[] ReopenAfterSeconds = { 3, 10, 30, 60, 60 };
+        // Many macros close the game and join again by themselves. Give them the first go.
+        private const int LinkReopenAfterSeconds = 20;
 
         private readonly IProgramStarter _starter;
         private IStartedProgram _program;
         private DateTime? _startAt;
         private DateTime? _closeBy;
+        private DateTime? _restartAt;
+        private DateTime? _pressAt;
         private DateTime _startedAt;
         private bool _appeared;
+        private bool _reopening;
         private int _earlyCloses;
         private int _reopened;
 
@@ -52,20 +62,51 @@ namespace Backshift.Core
         public ProgramStatus Status { get; private set; }
         public bool IsClosing => _closeBy != null;
 
+        /// <summary>True during the one tick in which a reopened program is back.</summary>
+        public bool JustReopened { get; private set; }
+
+        /// <summary>Ticks all of them, and restarts the ones that go along with a reopened program.</summary>
+        public static void TickAll(IReadOnlyList<ProgramRunner> runners, DateTime now)
+        {
+            foreach (ProgramRunner runner in runners) runner.Tick(now);
+            for (int i = 0; i < runners.Count; i++)
+            {
+                if (!runners[i].JustReopened) continue;
+                DateTime when = now;
+                foreach (ProgramRunner later in runners.Skip(i + 1).Where(r => !r.Entry.IsOff))
+                {
+                    when = when.AddSeconds(later.Entry.DelaySeconds);
+                    if (later.Entry.RestartAlong) later.Restart(now, when);
+                }
+            }
+        }
+
         public void StartAt(DateTime when)
         {
             if (Status.State == ProgramState.Starting || Status.State == ProgramState.Running) return;
             _earlyCloses = 0;
             _reopened = 0;
             _closeBy = null;
+            _restartAt = null;
+            _reopening = false;
             _startAt = when;
             Set(ProgramState.Waiting, when);
+        }
+
+        private void Restart(DateTime now, DateTime when)
+        {
+            if (Status.State != ProgramState.Starting && Status.State != ProgramState.Running) return;
+            Close(now);
+            _restartAt = when;
+            if (_closeBy == null) Finish(now);
         }
 
         /// <summary>Asks the program to close. It's ended by force if it hasn't after a few seconds.</summary>
         public void Close(DateTime now)
         {
             _startAt = null;
+            _restartAt = null;
+            _pressAt = null;
             if (_program == null || !_program.CanFollow || !_program.IsRunning)
             {
                 Finish(now);
@@ -77,6 +118,7 @@ namespace Backshift.Core
 
         public void Tick(DateTime now)
         {
+            JustReopened = false;
             if (_closeBy != null)
             {
                 bool running = _program.IsRunning;
@@ -88,16 +130,25 @@ namespace Backshift.Core
 
             if (_startAt != null)
             {
-                if (now >= _startAt) Start(now);
+                if (_reopening && _program.IsRunning) TakeOver(now);
+                else if (now >= _startAt) Start(now);
                 return;
             }
 
+            if (Status.State == ProgramState.Opened) PressStartKey(now);
             if (Status.State != ProgramState.Starting && Status.State != ProgramState.Running) return;
 
             if (_program.IsRunning)
             {
-                _appeared = true;
+                if (!_appeared)
+                {
+                    _appeared = true;
+                    JustReopened = _reopening;
+                    _reopening = false;
+                    PlanStartKey(now);
+                }
                 Set(ProgramState.Running, _startedAt);
+                PressStartKey(now);
             }
             else if (_appeared || now - _startedAt >= TimeToAppear)
             {
@@ -121,11 +172,34 @@ namespace Backshift.Core
                 Set(ProgramState.Failed, now, ex.Message);
                 return;
             }
+            if (!_program.CanFollow) PlanStartKey(now);
             Set(_program.CanFollow ? ProgramState.Starting : ProgramState.Opened, now);
+        }
+
+        /// <summary>It came back before its turn, so something else reopened it. Opening it again would make two.</summary>
+        private void TakeOver(DateTime now)
+        {
+            _startAt = null;
+            _reopening = false;
+            _reopened--;
+            _startedAt = now;
+            _appeared = true;
+            Set(ProgramState.Running, now);
+        }
+
+        private void PlanStartKey(DateTime now) =>
+            _pressAt = Entry.StartKey.Length == 0 ? (DateTime?)null : now.AddSeconds(Entry.StartKeyDelaySeconds);
+
+        private void PressStartKey(DateTime now)
+        {
+            if (_pressAt == null || now < _pressAt) return;
+            _pressAt = null;
+            _starter.PressKey(Entry.StartKey);
         }
 
         private void HandleClosed(DateTime now)
         {
+            _pressAt = null;
             bool wasHealthy = _appeared && now - _startedAt >= Healthy;
             _earlyCloses = wasHealthy ? 0 : _earlyCloses + 1;
 
@@ -140,7 +214,9 @@ namespace Backshift.Core
                 return;
             }
             _reopened++;
-            _startAt = now.AddSeconds(ReopenAfterSeconds[Math.Max(0, _earlyCloses - 1)]);
+            _reopening = true;
+            int wait = ReopenAfterSeconds[Math.Max(0, _earlyCloses - 1)];
+            _startAt = now.AddSeconds(Entry.IsLink ? Math.Max(LinkReopenAfterSeconds, wait) : wait);
             Set(ProgramState.Waiting, _startAt.Value);
         }
 
@@ -148,7 +224,15 @@ namespace Backshift.Core
         {
             _closeBy = null;
             _program = null;
-            Set(ProgramState.Off, now);
+            _reopening = false;
+            if (_restartAt == null)
+            {
+                Set(ProgramState.Off, now);
+                return;
+            }
+            _startAt = _restartAt;
+            _restartAt = null;
+            Set(ProgramState.Waiting, _startAt.Value);
         }
 
         private void Set(ProgramState state, DateTime at, string note = null)

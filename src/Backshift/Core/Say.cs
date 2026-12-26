@@ -46,6 +46,13 @@ namespace Backshift.Core
             }
         }
 
+        /// <summary>"tomorrow at 11:00 PM"</summary>
+        public static string Moment(DateTime local, DateTime now)
+        {
+            int days = (local.Date - now.Date).Days;
+            return (days == 0 ? "today" : days == 1 ? "tomorrow" : local.DayOfWeek.ToString()) + " at " + local.ToShortTimeString();
+        }
+
         public static string Reopened(int times) =>
             times == 0 ? "" : times == 1 ? "Reopened once" : "Reopened " + times + " times";
     }

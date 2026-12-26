@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using Backshift.Core;
 
 namespace Backshift.Windows
@@ -37,6 +38,25 @@ namespace Backshift.Windows
             if (watch.Length > 0) return new WatchedByName(watch);
             if (process == null) return new CannotFollow();
             return new WatchedByJob(process);
+        }
+
+        public void PressKey(string key)
+        {
+            ushort code = StartKey.CodeOf(key);
+            if (code == 0) return;
+            uint flags = StartKey.IsExtended(code) ? Native.KEYEVENTF_EXTENDEDKEY : 0;
+            bool done = Send(code, flags);
+            // Held for a moment, because some macros only look at the keyboard now and then.
+            Thread.Sleep(80);
+            done &= Send(code, flags | Native.KEYEVENTF_KEYUP);
+            Log.Write("Pressed " + key + (done ? "" : ", but Windows refused it: error " + Marshal.GetLastWin32Error()));
+        }
+
+        private static bool Send(ushort code, uint flags)
+        {
+            var input = new Native.INPUT { type = Native.INPUT_KEYBOARD };
+            input.Data.Key = new Native.KEYBDINPUT { wVk = code, wScan = (ushort)Native.MapVirtualKey(code, 0), dwFlags = flags };
+            return Native.SendInput(1, new[] { input }, Marshal.SizeOf(typeof(Native.INPUT))) == 1;
         }
 
         private static string Explain(Win32Exception ex)

@@ -100,7 +100,7 @@ namespace Backshift.Windows
                 {
                     // Only now, so the waits between programs count from when they can really start.
                     if (_startAll) StartAll(now);
-                    foreach (ProgramRunner runner in _runners) runner.Tick(now);
+                    ProgramRunner.TickAll(_runners, now);
                 }
                 foreach (ProgramRunner runner in _removed) runner.Tick(now);
                 _removed.RemoveAll(r => !r.IsClosing);
@@ -178,7 +178,7 @@ namespace Backshift.Windows
         {
             _startAll = false;
             DateTime when = now;
-            foreach (ProgramRunner runner in _runners)
+            foreach (ProgramRunner runner in _runners.Where(r => !r.Entry.IsOff))
             {
                 when = when.AddSeconds(runner.Entry.DelaySeconds);
                 runner.StartAt(when);

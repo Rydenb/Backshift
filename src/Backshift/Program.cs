@@ -55,7 +55,10 @@ namespace Backshift
                     "Backshift", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             };
             SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
-            Application.Run(new MainForm(new SettingsFile(), preview));
+            var file = new SettingsFile();
+            // Before the window exists, because its parts take their colors when they're made.
+            Theme.Use(Palette.Named(file.Settings.Look));
+            Application.Run(new MainForm(file, preview));
             return 0;
         }
     }
