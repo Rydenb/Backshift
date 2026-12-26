@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Built for .NET Framework 4.8 because every Windows 10 and 11 PC already has it.
+    That keeps the app to one small file with nothing to install.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Backshift</RootNamespace>
+    <AssemblyName>Backshift</AssemblyName>
+    <Version>0.1.0</Version>
+    <Product>Backshift</Product>
+    <Description>Runs a macro on its own Windows desktop</Description>
+    <Copyright>MIT License</Copyright>
+    <ApplicationIcon>Backshift.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Prefer32Bit>false</Prefer32Bit>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <DebugType>none</DebugType>
+    <!-- No .config file next to the app. Windows doesn't need one here. -->
+    <GenerateSupportedRuntime>false</GenerateSupportedRuntime>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Windows.Forms" />
+    <EmbeddedResource Include="Backshift.ico" LogicalName="Backshift.ico" />
+  </ItemGroup>
+
+</Project>

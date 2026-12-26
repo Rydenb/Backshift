@@ -1,0 +1,62 @@
+using System;
+using System.Linq;
+using System.Threading;
+using System.Windows.Forms;
+using Backshift.App;
+using Backshift.Core;
+using Backshift.Windows;
+
+namespace Backshift
+{
+    internal static class Program
+    {
+        [STAThread]
+        private static int Main(string[] args)
+        {
+            AppDomain.CurrentDomain.UnhandledException += (s, e) => Log.Write("Crashed: " + e.ExceptionObject);
+
+            // The same file plays three parts: the window, the helper inside the second desktop,
+            // and a short administrator visit that changes one Windows setting.
+            if (args.Contains(InsideLauncher.InsideArgument)) return Helper.Run();
+
+            Log.Open("backshift");
+            if (args.Contains(ChildSession.AllowArgument)) return ChildSession.SetAllowed(true) ? 0 : 1;
+            if (args.Contains(ChildSession.ForbidArgument)) return ChildSession.SetAllowed(false) ? 0 : 1;
+
+            if (AnotherOneIsRunning(out bool weAreInside)) return weAreInside ? Helper.Run() : 0;
+            return RunWindow(args.Contains("--preview"));
+        }
+
+        /// <summary>
+        /// Opened by hand while Backshift already runs: show the existing window, unless we were opened
+        /// inside the second desktop. In there, being the helper is the only useful thing to do.
+        /// </summary>
+        private static bool AnotherOneIsRunning(out bool weAreInside)
+        {
+            weAreInside = false;
+            using (LinkEnd app = Link.Connect(300, out LinkMessage welcome))
+            {
+                if (app == null) return false;
+                weAreInside = welcome.Session != ChildSession.Current;
+                if (!weAreInside) app.Send(new LinkMessage { Type = LinkMessage.ShowWindow });
+                return true;
+            }
+        }
+
+        private static int RunWindow(bool preview)
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += (s, e) =>
+            {
+                Log.Write("Unexpected: " + e.Exception);
+                MessageBox.Show("Something unexpected happened:\n\n" + e.Exception.Message + "\n\nThe details are in " + Log.Folder,
+                    "Backshift", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            };
+            SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+            Application.Run(new MainForm(new SettingsFile(), preview));
+            return 0;
+        }
+    }
+}

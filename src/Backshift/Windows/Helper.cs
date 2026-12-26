@@ -1,0 +1,218 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using Backshift.Core;
+
+namespace Backshift.Windows
+{
+    /// <summary>
+    /// The copy of the app that runs inside the second desktop. It has no window. It starts the
+    /// programs there, watches them, and signs the second desktop out at the end.
+    /// </summary>
+    internal sealed class Helper
+    {
+        private static readonly TimeSpan GiveUpFindingApp = TimeSpan.FromMinutes(1);
+        // Without the app's window nothing draws this desktop, so macros can't see the game anyway.
+        private static readonly TimeSpan LeaveWithoutApp = TimeSpan.FromMinutes(5);
+        private static readonly TimeSpan LongestShellWait = TimeSpan.FromSeconds(20);
+        private static readonly TimeSpan LongestClose = TimeSpan.FromSeconds(8);
+
+        private readonly ConcurrentQueue<LinkMessage> _inbox = new ConcurrentQueue<LinkMessage>();
+        private readonly ProgramStarter _starter = new ProgramStarter();
+        private List<ProgramRunner> _runners = new List<ProgramRunner>();
+        // Taken off the list while running. They still need their ticks until they've closed.
+        private readonly List<ProgramRunner> _removed = new List<ProgramRunner>();
+        private volatile LinkEnd _link;
+        private DateTime _nextConnect;
+        private int _appSession = -1;
+        private bool _preview;
+        private DateTime? _endBy;
+        private bool _startAll;
+        private string _lastReport = "";
+        private DateTime _lastReportAt;
+
+        public static int Run()
+        {
+            Log.Open("second-desktop");
+            using (var only = new Mutex(false, @"Local\Backshift.Helper"))
+            {
+                bool mine;
+                try
+                {
+                    mine = only.WaitOne(0);
+                }
+                catch (AbandonedMutexException)
+                {
+                    mine = true;
+                }
+                if (!mine) return 0;
+                try
+                {
+                    Log.Write("Helper started in session " + ChildSession.Current);
+                    InsideLauncher.ForgetStartRequest();
+                    new Helper().Loop();
+                }
+                catch (Exception ex)
+                {
+                    Log.Write("Helper stopped: " + ex);
+                    return 1;
+                }
+                finally
+                {
+                    only.ReleaseMutex();
+                }
+            }
+            return 0;
+        }
+
+        private void Loop()
+        {
+            DateTime started = DateTime.UtcNow;
+            DateTime lastContact = started;
+            while (true)
+            {
+                DateTime now = DateTime.UtcNow;
+                if (_link == null && now >= _nextConnect)
+                {
+                    Connect();
+                    _nextConnect = DateTime.UtcNow.AddSeconds(2);
+                }
+                if (_link != null) lastContact = now;
+
+                bool everMet = _appSession >= 0;
+                if (!everMet && now - started > GiveUpFindingApp)
+                {
+                    Log.Write("Backshift isn't running, so there's nothing to do");
+                    return;
+                }
+                if (everMet && _endBy == null && now - lastContact > LeaveWithoutApp)
+                {
+                    Log.Write("Backshift has been gone for a while");
+                    End(now);
+                }
+
+                while (_inbox.TryDequeue(out LinkMessage message)) Handle(message, now);
+
+                bool desktopReady = Native.GetShellWindow() != IntPtr.Zero || now - started > LongestShellWait;
+                if (desktopReady)
+                {
+                    // Only now, so the waits between programs count from when they can really start.
+                    if (_startAll) StartAll(now);
+                    foreach (ProgramRunner runner in _runners) runner.Tick(now);
+                }
+                foreach (ProgramRunner runner in _removed) runner.Tick(now);
+                _removed.RemoveAll(r => !r.IsClosing);
+                Report(now);
+
+                if (_endBy != null && (now >= _endBy || _runners.Concat(_removed).All(r => !r.IsClosing)))
+                {
+                    SignOut();
+                    return;
+                }
+                Thread.Sleep(250);
+            }
+        }
+
+        private void Connect()
+        {
+            LinkEnd link = Link.Connect(300, out LinkMessage welcome);
+            if (link == null) return;
+            _appSession = welcome.Session;
+            _preview = welcome.Preview;
+            if (!link.Send(new LinkMessage { Type = LinkMessage.Hello, Session = ChildSession.Current }))
+            {
+                link.Dispose();
+                return;
+            }
+            _lastReport = "";
+            _link = link;
+            new Thread(() =>
+            {
+                LinkMessage message;
+                while ((message = link.Receive()) != null) _inbox.Enqueue(message);
+                link.Dispose();
+                _link = null;
+            }) { IsBackground = true, Name = "Link" }.Start();
+        }
+
+        private void Handle(LinkMessage message, DateTime now)
+        {
+            switch (message.Type)
+            {
+                case LinkMessage.Programs:
+                    ReplaceList(message.List ?? new List<ProgramEntry>(), now);
+                    _startAll |= message.StartAll;
+                    break;
+                case LinkMessage.StartOne:
+                    _runners.FirstOrDefault(r => r.Entry.Id == message.Id)?.StartAt(now);
+                    break;
+                case LinkMessage.CloseOne:
+                    _runners.FirstOrDefault(r => r.Entry.Id == message.Id)?.Close(now);
+                    break;
+                case LinkMessage.End:
+                    End(now);
+                    break;
+            }
+        }
+
+        private void ReplaceList(List<ProgramEntry> entries, DateTime now)
+        {
+            List<ProgramRunner> old = _runners;
+            _runners = entries.Select(entry =>
+            {
+                ProgramRunner runner = old.FirstOrDefault(r => r.Entry.Id == entry.Id);
+                if (runner == null) return new ProgramRunner(entry, _starter);
+                runner.Entry = entry;
+                return runner;
+            }).ToList();
+            foreach (ProgramRunner removed in old.Except(_runners))
+            {
+                removed.Close(now);
+                _removed.Add(removed);
+            }
+        }
+
+        private void StartAll(DateTime now)
+        {
+            _startAll = false;
+            DateTime when = now;
+            foreach (ProgramRunner runner in _runners)
+            {
+                when = when.AddSeconds(runner.Entry.DelaySeconds);
+                runner.StartAt(when);
+            }
+        }
+
+        private void End(DateTime now)
+        {
+            _startAll = false;
+            foreach (ProgramRunner runner in _runners) runner.Close(now);
+            _endBy = now + LongestClose;
+        }
+
+        private void Report(DateTime now)
+        {
+            LinkEnd link = _link;
+            if (link == null) return;
+            string report = Json.Write(new LinkMessage { Type = LinkMessage.StatusReport, Status = _runners.Select(r => r.Status).ToList() });
+            if (report == _lastReport && now - _lastReportAt < TimeSpan.FromSeconds(5)) return;
+            _lastReport = report;
+            _lastReportAt = now;
+            link.SendLine(report);
+        }
+
+        private void SignOut()
+        {
+            // The one mistake that must never happen: signing out the person's own desktop.
+            if (_preview || _appSession < 0 || ChildSession.Current == _appSession)
+            {
+                Log.Write("Helper finished without signing out");
+                return;
+            }
+            Log.Write("Signing out the second desktop");
+            Native.ExitWindowsEx(Native.EWX_LOGOFF | Native.EWX_FORCEIFHUNG, 0);
+        }
+    }
+}

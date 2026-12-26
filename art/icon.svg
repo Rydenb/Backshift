@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- A time card standing in its rack: violet stamp lines, one cut corner, metal lip in front. -->
+  <rect x="2" y="2" width="60" height="60" rx="11" fill="#2F3F3D"/>
+  <path d="M15 9h25l10 10v35H15z" fill="#E3EBE6"/>
+  <path d="M21 25h22" stroke="#B7C6BF" stroke-width="3"/>
+  <path d="M21 33h23M21 41h15" stroke="#5560D9" stroke-width="5"/>
+  <path d="M2 48h60v3a11 11 0 0 1-11 11H13A11 11 0 0 1 2 51z" fill="#4A5F5B"/>
+</svg>

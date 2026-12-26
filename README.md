@@ -1,0 +1,90 @@
+# Backshift
+
+Runs your macro on its own Windows desktop, so you keep your mouse and keyboard.
+
+![The Backshift window with a second desktop running in it](docs/window.png)
+
+A macro takes over the mouse and keyboard of whatever desktop it runs on. Backshift opens a second desktop in a window, with a mouse and keyboard of its own, and starts your game and macro there. Watch it, shrink it to a corner or hide it, and use your PC for something else.
+
+It's free and open source. There's no account, no key and no tracking, and it never goes online. It doesn't change your game or your macro.
+
+> **Status: 0.1, brand new.** The window, the program handling and the logic are tested. The second desktop itself still needs testing on real PCs. If it fails on yours, please open an issue and attach the log.
+
+## What you need
+
+- Windows 10 or 11 Pro, Education or Enterprise. Windows Home can't open a second desktop. You can check yours under Settings > System > About.
+- A password on your Windows account. A PIN alone isn't enough.
+- Your own macro. Backshift doesn't include one.
+- A second Roblox account, but only if you want to play Roblox yourself at the same time.
+
+## Getting started
+
+1. Get `Backshift.exe` from the Releases page, or [build it yourself](#building). It isn't signed, so Windows may warn that it doesn't know the app.
+2. Open it and press **Allow second desktop**. Windows asks for an administrator. You only do this once.
+3. Sign out of Windows and back in. If you skip this, Windows asks for your password each time you start.
+4. Press **Add program** and choose your macro's file. Bee Swarm Simulator is already on the list. Click its card to change or remove it, or to use a private server link.
+5. Press **Start**.
+6. Click the picture to use the second desktop, and start your macro there the way you always do. Click outside the picture to get your mouse back.
+
+**Corner** shrinks the picture to a small window that stays on top. **Hide** and the minimize button both put it out of sight while it keeps running.
+
+## Good to know
+
+- **It's still you.** Both desktops use the same Windows account, files and Roblox sign-in. This separates the mouse and keyboard. It isn't a sandbox, so only run macros you trust.
+- **Two Roblox accounts:** start the macro's account first. Then join with your other account from a web browser on your own desktop.
+- **Your startup apps open in there too.** Windows treats the second desktop as a new sign-in.
+- **Programs that need administrator rights** may not start in the second desktop.
+- **Press Stop before you shut down.** Otherwise Windows may say someone else is still using the PC.
+- **Whether macros are allowed is up to each game.** Backshift can't protect your account, so check the rules first.
+
+## If something goes wrong
+
+| What happens | What to try |
+| --- | --- |
+| Windows keeps asking for a password | Sign in to Windows with your password instead of your PIN, then start Backshift. |
+| The second desktop opens but your programs don't | Press Stop, then Start. Backshift switches to another way in by itself. |
+| A card says "Never appeared" or keeps reopening | The file probably hands over to another program. Click the card, choose Edit, and enter that program's process name. |
+| The macro can't find the game | Set the size in Settings to what your macro expects. The second desktop always uses 100% scaling. |
+| A CrossDeviceResume error shows up in there | It comes from Windows, not from your macro. Close it. |
+| Anything else | Open an issue with the files from Settings > Open log folder. They list the programs you started, so have a look before you share them. |
+
+## What it changes on your PC
+
+- It turns on **child sessions**, the Windows feature behind the second desktop. This doesn't let other computers connect to yours. **Settings > Turn off second desktops** undoes it.
+- It sets `RemoteDesktop_SuppressWhenMinimized` under `HKCU\Software\Microsoft\Terminal Server Client`, so Windows keeps drawing remote desktops while they're minimized. The same button removes it.
+- It keeps its settings in `%AppData%\Backshift` and its logs in `%LocalAppData%\Backshift`.
+- If its usual way into the second desktop fails, it adds itself to `RunOnce` just before the next start. Windows deletes that entry when it runs it.
+
+It never sees your Windows password. Windows asks for that in its own window.
+
+## How it works
+
+Windows has a feature called a [child session](https://learn.microsoft.com/windows/win32/termserv/child-sessions): a second desktop for the person who's already signed in, shown through the same component as Remote Desktop. Backshift opens one and shows it in its window.
+
+A program can't normally start another one in a different session. So Backshift starts a second copy of itself with the second desktop's Explorer as its parent, which puts the copy in there too. That copy, the helper, has no window. It starts your programs, reopens the ones that close, and reports back over a named pipe that only your Windows account can open.
+
+| Folder | What's in it |
+| --- | --- |
+| `src/Backshift/Core` | Logic that doesn't need Windows: settings, links, when to reopen a program |
+| `src/Backshift/Windows` | Everything that talks to Windows: the second desktop, the helper, the pipe |
+| `src/Backshift/App` | The window |
+| `tests` | Tests for `Core` |
+
+## Building
+
+You need the [.NET SDK](https://dotnet.microsoft.com/download) 10 or newer.
+
+```
+dotnet build src/Backshift -c Release
+dotnet run --project tests/Backshift.Tests
+```
+
+The app ends up in `src/Backshift/bin/Release/net48/Backshift.exe`. It's a single file that runs on any up-to-date Windows 10 or 11 PC.
+
+`Backshift.exe --preview` opens the window with a drawing in place of the second desktop. That's handy for working on the interface. Your programs then start on your normal desktop.
+
+Pushing a tag such as `v0.1.0` to GitHub builds the app and publishes a release with a checksum.
+
+## License
+
+[MIT](LICENSE). Not affiliated with Microsoft, Roblox or the makers of any game or macro.
