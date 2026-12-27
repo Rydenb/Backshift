@@ -21,7 +21,12 @@ function Save-Picture($name) {
   $picture = New-Object System.Drawing.Bitmap ($box.Right - $box.Left), ($box.Bottom - $box.Top)
   $graphics = [System.Drawing.Graphics]::FromImage($picture)
   $graphics.CopyFromScreen($box.Left, $box.Top, 0, 0, $picture.Size)
-  $picture.Save("$PWD/$name.png")
+  $file = New-Object System.IO.MemoryStream
+  $picture.Save($file, [System.Drawing.Imaging.ImageFormat]::Png)
+  # In the log as text, because that needs no storage. Paste it after "data:image/png;base64," in a browser to see it.
+  Write-Host "::group::Picture: $name"
+  Write-Host ([Convert]::ToBase64String($file.ToArray()))
+  Write-Host '::endgroup::'
 }
 
 for ($i = 0; $i -lt 30; $i++) {
