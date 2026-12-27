@@ -20,6 +20,32 @@ namespace Backshift.App
         Slot
     }
 
+    // Windows leaves transparent what a program fills the usual way. That only shows with tools that make
+    // windows see-through, and then the buttons look like dark blocks. These fill everything with a solid color.
+
+    internal class Pane : Panel
+    {
+        public Pane() => DoubleBuffered = true;
+        protected override void OnPaintBackground(PaintEventArgs e) => e.Graphics.Clear(BackColor);
+    }
+
+    internal sealed class Words : Label
+    {
+        protected override void OnPaintBackground(PaintEventArgs e) => e.Graphics.Clear(BackColor);
+    }
+
+    internal sealed class Flow : FlowLayoutPanel
+    {
+        public Flow() => DoubleBuffered = true;
+        protected override void OnPaintBackground(PaintEventArgs e) => e.Graphics.Clear(BackColor);
+    }
+
+    internal sealed class Rows : TableLayoutPanel
+    {
+        public Rows() => DoubleBuffered = true;
+        protected override void OnPaintBackground(PaintEventArgs e) => e.Graphics.Clear(BackColor);
+    }
+
     /// <summary>A real button for keyboard and screen readers, drawn in the app's own style.</summary>
     internal class AppButton : Button
     {
@@ -47,7 +73,7 @@ namespace Backshift.App
         public int FittingWidth => ContentWidth + Theme.S(_look == ButtonLook.Quiet ? 20 : 32);
 
         private int GlyphSpace => Glyph == Glyph.None ? 0 : Theme.S(Text.Length == 0 ? 16 : 24);
-        private int ContentWidth => GlyphSpace + (Text.Length == 0 ? 0 : TextRenderer.MeasureText(Text, Font, Size.Empty, OneLine).Width);
+        private int ContentWidth => GlyphSpace + (Text.Length == 0 ? 0 : TextRenderer.MeasureText(Text, Font, new Size(int.MaxValue, int.MaxValue), OneLine).Width);
 
         protected override void OnMouseEnter(EventArgs e) { IsHot = true; Invalidate(); base.OnMouseEnter(e); }
         protected override void OnMouseLeave(EventArgs e) { IsHot = false; Invalidate(); base.OnMouseLeave(e); }

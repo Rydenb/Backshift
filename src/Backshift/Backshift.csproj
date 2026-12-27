@@ -10,7 +10,7 @@
     <LangVersion>latest</LangVersion>
     <RootNamespace>Backshift</RootNamespace>
     <AssemblyName>Backshift</AssemblyName>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Product>Backshift</Product>
     <Description>Runs a macro on its own Windows desktop</Description>
     <Copyright>MIT License</Copyright>

@@ -105,6 +105,9 @@ namespace Backshift.Core
         /// <summary>Show a Windows notification when something stops by itself.</summary>
         [DataMember(Name = "alerts")] public bool Alerts;
 
+        /// <summary>Ask GitHub for a newer version now and then.</summary>
+        [DataMember(Name = "updates")] public bool Updates;
+
         /// <summary>0 keeps it running.</summary>
         [DataMember(Name = "stopAfter")] public int StopAfterMinutes;
         [DataMember(Name = "afterStop")] public AfterStop AfterStop;
@@ -140,6 +143,7 @@ namespace Backshift.Core
             Height = 1080;
             KeepAwake = true;
             Alerts = true;
+            Updates = true;
             Schedule = new Schedule();
             Look = "";
             Presets = new List<Preset>();

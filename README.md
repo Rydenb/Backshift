@@ -6,7 +6,7 @@ Runs your macro on its own Windows desktop, so you keep your mouse and keyboard.
 
 A macro takes over the mouse and keyboard of whatever desktop it runs on. Backshift opens a second desktop in a window, with a mouse and keyboard of its own, and starts your game and macro there. Watch it, shrink it to a corner or hide it, and use your PC for something else.
 
-It's free and open source. There's no account, no key and no tracking, and it never goes online. It doesn't change your game or your macro.
+It's free and open source. There's no account, no key and no tracking. It only goes online to look for a newer version, and you can turn that off. It doesn't change your game or your macro.
 
 > **Status: 0.1, brand new.** The window, the program handling and the logic are tested. The second desktop itself still needs testing on real PCs. If it fails on yours, please open an issue and attach the log.
 
@@ -52,6 +52,14 @@ Good to know:
 - **Notifications** tell you when something stops by itself. You can turn them off in Settings, where you can also change the colors.
 
 To skip a program without removing it, click it in the list and untick **Open it on Start**.
+
+### Updates
+
+Backshift asks GitHub for a newer version when it opens and twice a day after that. When there is one, press **Update** above Schedule while nothing is running. It downloads the file, compares its checksum with the one on GitHub, replaces itself and opens again. Your programs and settings stay.
+
+To look right away or to turn this off, open Settings. The request contains nothing about you or your macros.
+
+### The window
 
 **Corner** shrinks the picture to a small window that stays on top. **Hide** and the minimize button both put it out of sight while it keeps running.
 
@@ -113,7 +121,7 @@ The app ends up in `src/Backshift/bin/Release/net48/Backshift.exe`. It's a singl
 
 `Backshift.exe --preview` opens the window with a drawing in place of the second desktop. That's handy for working on the interface. Your programs then start on your normal desktop.
 
-Pushing a tag such as `v0.1.0` to GitHub builds the app and publishes a release with a checksum.
+Pushing a tag such as `v0.2.0` to GitHub, or publishing a release with that tag on its website, builds the app and adds it to the release with a checksum. The app takes its version from the tag, and copies that are already installed offer the update. That only works while the repository is public.
 
 ## License
 

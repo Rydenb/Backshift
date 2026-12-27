@@ -10,7 +10,7 @@ namespace Backshift.App
     /// The middle of the window: the picture of the second desktop, with a cover over it
     /// that shows a message while there's nothing to see.
     /// </summary>
-    internal sealed class Stage : Panel
+    internal sealed class Stage : Pane
     {
         private readonly Cover _cover = new Cover { Dock = DockStyle.Fill };
         private Size _shape = new Size(16, 9);
@@ -19,10 +19,9 @@ namespace Backshift.App
         public Stage()
         {
             BackColor = Theme.Stage;
-            DoubleBuffered = true;
             ResizeRedraw = true;
             // Never hidden, only covered. The Remote Desktop control can't start in a hidden panel.
-            Picture = new Panel { BackColor = Theme.Stage };
+            Picture = new Pane { BackColor = Theme.Stage };
             Controls.AddRange(new Control[] { _cover, Picture });
             // The picture's own window is disabled while watching, so its clicks land here.
             Picture.MouseDown += (s, e) => OnMouseDown(e);
@@ -92,10 +91,10 @@ namespace Backshift.App
             return new Rectangle(room.X + (room.Width - size.Width) / 2, room.Y + (room.Height - size.Height) / 2, size.Width, size.Height);
         }
 
-        private sealed class Cover : Panel
+        private sealed class Cover : Pane
         {
-            private readonly Label _title = new Label { ForeColor = Theme.Ink, BackColor = Theme.Side, Font = Theme.Strong(18), UseMnemonic = false, TextAlign = ContentAlignment.MiddleCenter };
-            private readonly Label _detail = new Label { ForeColor = Theme.Soft, BackColor = Theme.Side, Font = Theme.Text(10.5f), UseMnemonic = false, TextAlign = ContentAlignment.MiddleCenter };
+            private readonly Label _title = new Words { ForeColor = Theme.Ink, BackColor = Theme.Side, Font = Theme.Strong(18), UseMnemonic = false, TextAlign = ContentAlignment.MiddleCenter };
+            private readonly Label _detail = new Words { ForeColor = Theme.Soft, BackColor = Theme.Side, Font = Theme.Text(10.5f), UseMnemonic = false, TextAlign = ContentAlignment.MiddleCenter };
             private readonly AppButton[] _buttons;
             private Rectangle _drawing;
             private bool _isProblem;
@@ -104,8 +103,7 @@ namespace Backshift.App
             {
                 // The buttons take their background from here. Only the edge around the box shows the stage.
                 BackColor = Theme.Side;
-                DoubleBuffered = true;
-                ResizeRedraw = true;
+                    ResizeRedraw = true;
                 _buttons = new[] { Action, Second };
                 Controls.AddRange(new Control[] { _title, _detail, Action, Second });
             }
