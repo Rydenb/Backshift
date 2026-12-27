@@ -119,17 +119,24 @@ namespace Backshift.App
         private readonly NumericUpDown _delay, _startKeyDelay;
         private readonly CheckBox _keepOpen, _restartAlong;
         private readonly ComboBox _startKey;
-        private string _suggestedName = "";
+        private readonly bool _isNew;
+        private readonly Label _revolution;
+        private string _suggestedName = "", _setUpFor = "";
 
         public ProgramDialog(ProgramEntry entry, bool isNew) : base(isNew ? "Add a program" : "Edit program")
         {
             _entry = entry;
+            _isNew = isNew;
 
             Caption("What should open?");
             _target = Box(entry.Target);
             Hint("Your macro's file, a Roblox game page, a private server link or a place ID.");
             Button browse = Row(Plain("Choose a file"), 8);
             browse.Click += (s, e) => Browse();
+            _revolution = Hint("This is Revolution Macro. It opens Roblox and rejoins by itself, so it doesn't need the game on this list. " +
+                "Put your private server link in its own settings, under Game > Join.");
+            _revolution.ForeColor = Theme.Ink;
+            _revolution.Visible = Revolution.IsIt(entry.Target);
 
             Caption("Name");
             _name = Box(entry.Name);
@@ -193,10 +200,28 @@ namespace Backshift.App
             string link = RobloxLink.From(_target.Text);
             if (link != null) _target.Text = link;
 
-            string name = link != null ? (RobloxLink.IsBeeSwarm(link) ? "Bee Swarm Simulator" : "Roblox") : NameFromPath(Target());
+            bool isRevolution = link == null && Revolution.IsIt(Target());
+            _revolution.Visible = isRevolution;
+            if (isRevolution && _isNew && _setUpFor != Target()) SetUpRevolution();
+
+            string name = isRevolution ? Revolution.Name : link != null ? (RobloxLink.IsBeeSwarm(link) ? "Bee Swarm Simulator" : "Roblox") : NameFromPath(Target());
             if (_name.Text.Length == 0 || _name.Text == _suggestedName) _name.Text = name;
             _suggestedName = name;
             if (link != null && _watch.Text.Length == 0) _watch.Text = RobloxLink.PlayerProcess;
+        }
+
+        /// <summary>Fills in the settings it needs, once per file, so changes made after that stay.</summary>
+        private void SetUpRevolution()
+        {
+            _setUpFor = Target();
+            var ready = new ProgramEntry { Target = Target() };
+            Revolution.SetUp(ready);
+            _startKey.SelectedItem = ready.StartKey;
+            _startKeyDelay.Value = ready.StartKeyDelaySeconds;
+            _delay.Value = ready.DelaySeconds;
+            _keepOpen.Checked = ready.KeepOpen;
+            _restartAlong.Checked = ready.RestartAlong;
+            _watch.Text = ready.Watch;
         }
 
         // "Copy as path" in Explorer adds quotes.
@@ -231,6 +256,10 @@ namespace Backshift.App
                 _target.Focus();
                 return;
             }
+            if (Revolution.IsIt(target) && Revolution.IsBadPlace(target) && MessageBox.Show(this,
+                    "Revolution can't save its settings when it runs from Downloads or a temporary folder. Close it, move it to a folder of its own, " +
+                    "such as C:\\RevolutionMacro, and choose it there.\n\nUse it from here anyway?",
+                    Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             _entry.Target = target;
             _entry.Name = _name.Text.Trim().Length > 0 ? _name.Text.Trim() : "Program";
             _entry.Arguments = _arguments.Text.Trim();

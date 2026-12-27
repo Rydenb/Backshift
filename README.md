@@ -26,6 +26,23 @@ It's free and open source. There's no account, no key and no tracking, and it ne
 5. Press **Start**.
 6. Click the picture to use the second desktop, and start your macro there the way you always do. Click outside the picture to get your mouse back.
 
+### With Revolution Macro
+
+Backshift recognizes [Revolution Macro](https://revolutionmacro.com/docs/) and fills in what it needs.
+
+1. Put `RevolutionMacro.exe` in a folder of its own, such as `C:\RevolutionMacro`. It can't save its settings in Downloads.
+2. Press **Add program** and choose it. Backshift sets F1 as its start key and reopens it if it closes.
+3. Say yes when Backshift offers to switch off Bee Swarm Simulator on its own list. Revolution opens Roblox, rejoins and changes servers by itself. Put your private server link in Revolution, under Settings > Game > Join.
+4. Press **Start**. Revolution opens, and about 15 seconds later Backshift presses F1.
+
+Good to know:
+
+- If you changed Revolution's start key, choose the same one in Backshift.
+- Close Revolution and any leftover Roblox on your own desktop first. If you want to play there yourself, wait until the macro is in the game.
+- Install Revolution's updates before you leave it alone for the night. An update window can keep F1 from starting it.
+- The clipboard isn't shared between the desktops. To paste one of Revolution's field setups, copy it from a browser inside the second desktop.
+- If loading times out, raise Load Timeout in Revolution to 60 seconds, under Settings > Macro > Misc.
+
 ### Let it run by itself
 
 - **Start key:** click your macro's card, choose **Edit** and pick the key that starts it, such as F1. Backshift presses it each time the macro opens. It only works if your macro listens for that key while another window is in front.

@@ -388,6 +388,85 @@ internal static class Tests
         Same(ProgramState.Off, both[1].Status.State);
     }
 
+    public static void Start_key_waits_for_the_window()
+    {
+        var fake = new FakeStarter { NoWindow = true };
+        var runner = new ProgramRunner(new ProgramEntry { Target = "a.exe", StartKey = "F1", StartKeyDelaySeconds = 10 }, fake);
+        runner.StartAt(T0);
+        for (int second = 0; second < 30; second++) runner.Tick(T0.AddSeconds(second));
+        fake.Last.HasWindow = true;
+        for (int second = 30; second < 40; second++) runner.Tick(T0.AddSeconds(second));
+        Same(0, fake.Keys.Count);
+        runner.Tick(T0.AddSeconds(40));
+        Same(1, fake.Keys.Count);
+
+        // One that never shows a window still gets its key.
+        fake = new FakeStarter { NoWindow = true };
+        runner = new ProgramRunner(new ProgramEntry { Target = "a.exe", StartKey = "F1", StartKeyDelaySeconds = 10 }, fake);
+        runner.StartAt(T0);
+        for (int second = 0; second < 70; second++) runner.Tick(T0.AddSeconds(second));
+        Same(0, fake.Keys.Count);
+        runner.Tick(T0.AddSeconds(70));
+        Same(1, fake.Keys.Count);
+    }
+
+    // ---- Revolution Macro ----
+
+    public static void Revolution_is_recognized()
+    {
+        foreach (string yes in new[] { @"C:\RevolutionMacro\RevolutionMacro.exe", @"D:\a\Revolution Macro (1).exe", "\"C:\\x\\revolutionmacro.exe\"" })
+            Same(true, Revolution.IsIt(yes));
+        foreach (string no in new[] { @"C:\RevolutionMacro\other.exe", @"C:\x\RevolutionUpdater-0.9d.exe", @"C:\x\START.bat", "roblox://placeId=1", "", null })
+            Same(false, Revolution.IsIt(no));
+        Same("RevolutionMacro", Revolution.ProcessName(@"C:\x\RevolutionMacro.exe"));
+        Same(true, Revolution.IsBadPlace(@"C:\Users\me\downloads\RevolutionMacro.exe"));
+        Same(true, Revolution.IsBadPlace(@"C:\Users\me\AppData\Local\Temp\x.zip\RevolutionMacro.exe"));
+        Same(false, Revolution.IsBadPlace(@"C:\RevolutionMacro\RevolutionMacro.exe"));
+    }
+
+    public static void Revolution_problems_are_found_and_fixed()
+    {
+        var settings = new Settings { Width = 1280, Height = 720 };
+        Same(0, Revolution.Problems(settings).Count);
+        settings.Programs.Add(RevolutionEntry());
+        Same(2, Revolution.Problems(settings).Count);
+        Revolution.Fix(settings);
+        Same(0, Revolution.Problems(settings).Count);
+        Same(true, settings.Programs[0].IsOff);
+        Same(false, settings.Programs[1].IsOff);
+        Same(1080, settings.Height);
+
+        settings.Width = 1366;
+        settings.Height = 768;
+        Same(0, Revolution.Problems(settings).Count);
+        settings.Programs[0].IsOff = false;
+        settings.Programs[1].IsOff = true;
+        Same(0, Revolution.Problems(settings).Count);
+    }
+
+    public static void Revolution_that_updates_itself_is_not_opened_twice()
+    {
+        var fake = new FakeStarter();
+        var runner = new ProgramRunner(RevolutionEntry(), fake);
+        runner.StartAt(T0);
+        for (int second = 0; second < 300; second++) runner.Tick(T0.AddSeconds(second));
+        Same(1, fake.Keys.Count);
+        fake.Last.IsRunning = false;
+        for (int second = 300; second < 315; second++) runner.Tick(T0.AddSeconds(second));
+        fake.Last.IsRunning = true;
+        for (int second = 315; second < 400; second++) runner.Tick(T0.AddSeconds(second));
+        Same(1, fake.Starts);
+        // The new version waits for its key like the first one did.
+        Same("F1,F1", string.Join(",", fake.Keys));
+    }
+
+    private static ProgramEntry RevolutionEntry()
+    {
+        var entry = new ProgramEntry { Name = Revolution.Name, Target = @"C:\RevolutionMacro\RevolutionMacro.exe" };
+        Revolution.SetUp(entry);
+        return entry;
+    }
+
     // ---- Schedule ----
 
     public static void Shift_can_run_past_midnight()
@@ -590,7 +669,7 @@ internal static class Tests
 
     private sealed class FakeStarter : IProgramStarter
     {
-        public bool DiesAtOnce, AppearsLate, NoProcess;
+        public bool DiesAtOnce, AppearsLate, NoProcess, NoWindow;
         public string Problem;
         public int Starts;
         public readonly List<string> Keys = new List<string>();
@@ -602,7 +681,7 @@ internal static class Tests
         {
             Starts++;
             if (Problem != null) throw new InvalidOperationException(Problem);
-            Last = new FakeProgram { CanFollow = !NoProcess, IsRunning = !DiesAtOnce && !AppearsLate, DiesSoon = DiesAtOnce };
+            Last = new FakeProgram { CanFollow = !NoProcess, IsRunning = !DiesAtOnce && !AppearsLate, DiesSoon = DiesAtOnce, HasWindow = !NoWindow };
             return Last;
         }
     }
@@ -613,6 +692,7 @@ internal static class Tests
         private bool _running;
         public bool Asked, Forced, DiesSoon;
         public bool CanFollow { get; set; }
+        public bool HasWindow { get; set; }
 
         // One that dies at once is still seen running a single time.
         public bool IsRunning

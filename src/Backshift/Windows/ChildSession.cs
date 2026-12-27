@@ -44,6 +44,15 @@ namespace Backshift.Windows
             }
         }
 
+        /// <summary>Whether a program with this name is open on the person's own desktop.</summary>
+        public static bool IsOpenHere(string processName)
+        {
+            bool found = false;
+            foreach (Process process in Process.GetProcessesByName(processName))
+                using (process) found |= process.SessionId == Current;
+            return found;
+        }
+
         /// <summary>
         /// The person's own programs in that session, by process name. Leaves out what belongs to Windows,
         /// and what this app isn't allowed to look at.
