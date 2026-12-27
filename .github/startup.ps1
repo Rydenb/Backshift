@@ -38,18 +38,27 @@ Check 'Switched off while opening' "$(Read-Switch Polite) $(Read-Switch Stubborn
 [void]$startup.GetMethod('Release', $any).Invoke($null, @())
 Check 'Back to how it was' "$(Read-Switch Polite) $(Read-Switch Stubborn) $(Read-Switch Exception)" 'none 2 none'
 
+function Wait-Closer($closer, $process, $now) {
+  for ($i = 1; $i -le 45 -and !$process.HasExited; $i++) {
+    Start-Sleep 1
+    [void]$closer.GetType().GetMethod('Tick', $any).Invoke($closer, @($now.AddSeconds($i)))
+  }
+  Write-Host "Closed: $($process.HasExited), after $i seconds"
+}
+$now = [DateTime]::UtcNow
+$polite = Start-Process "$folder\Polite\app.exe" -PassThru
+Wait-Closer ([Activator]::CreateInstance($app.GetType('Backshift.Windows.StartupCloser'), $any, $null, @($settings, $now), $null)) $polite $now
+Remove-Item "$folder\Polite\app.exe.txt"
+
 $polite = Start-Process "$folder\Polite\app.exe" -PassThru
 $stubborn = Start-Process "$folder\Stubborn\app.exe" -PassThru
 $now = [DateTime]::UtcNow
 $closer = [Activator]::CreateInstance($app.GetType('Backshift.Windows.StartupCloser'), $any, $null, @($settings, $now), $null)
-for ($i = 1; $i -le 45; $i++) {
-  Start-Sleep 1
-  [void]$closer.GetType().GetMethod('Tick', $any).Invoke($closer, @($now.AddSeconds($i)))
-  if ($i -ge 12 -and $polite.HasExited) { break }
-}
+Wait-Closer $closer $polite $now
+Start-Sleep 2
 Get-Content "$env:LOCALAPPDATA\Backshift\*.log" | Select-Object -Last 15 | ForEach-Object { Write-Host "log   $_" }
 Get-ChildItem $folder -Recurse -Filter *.txt | ForEach-Object { Write-Host "said  $($_.Directory.Name): $(Get-Content $_.FullName)" }
-Write-Host "Session $((Get-Process -Id $PID).SessionId), after $i seconds"
+Write-Host "Session $((Get-Process -Id $PID).SessionId)"
 Check 'The polite app closed' $polite.HasExited 'True'
 Check 'It quit normally' (Get-Content "$folder\Polite\app.exe.txt") 'quit normally'
 Check 'The stubborn app was asked' ((Get-Content "$folder\Stubborn\app.exe.txt") -like 'refused*') 'True'
