@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.InteropServices.ComTypes;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using Backshift.Core;
 
 namespace Backshift.Windows
@@ -88,12 +89,13 @@ namespace Backshift.Windows
                     }
                 }
             }
-            // One at a time, because a single refusal counts for everything that was asked together.
-            foreach (var app in open.GroupBy(o => o.Key, o => o.Value))
+            // Each on its own, because a single refusal counts for everything that was asked together, and a
+            // stubborn one can take half a minute.
+            Task.WaitAll(open.GroupBy(o => o.Key, o => o.Value).Select(app => Task.Run(() =>
             {
                 int error = AskToClose(app.ToArray());
                 Log.Write(app.Key.Name + (error == 0 ? " was closed in here, because it opens with Windows" : " stays open. Windows answered " + error));
-            }
+            })).ToArray());
         }
 
         private static Native.RM_UNIQUE_PROCESS Identify(Process process)

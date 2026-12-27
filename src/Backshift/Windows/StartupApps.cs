@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Security;
 using System.Windows.Forms;
 using Backshift.Core;
@@ -169,8 +170,9 @@ namespace Backshift.Windows
 
         private static string TargetOf(string shortcut)
         {
-            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
-            return shell.CreateShortcut(shortcut).TargetPath ?? "";
+            Type type = Type.GetTypeFromProgID("WScript.Shell", true);
+            object link = type.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, Activator.CreateInstance(type), new object[] { shortcut });
+            return link.GetType().InvokeMember("TargetPath", BindingFlags.GetProperty, null, link, null) as string ?? "";
         }
 
         private static void FindStoreApps(List<Found> found)
@@ -202,7 +204,7 @@ namespace Backshift.Windows
             {
                 look();
             }
-            catch (Exception e) when (IsExpected(e) || e is System.Runtime.InteropServices.COMException || e is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException || e is ArgumentException)
+            catch (Exception e) when (IsExpected(e) || e is System.Runtime.InteropServices.COMException || e is TargetInvocationException || e is ArgumentException)
             {
                 Log.Write("Couldn't read some startup apps: " + e.Message);
             }

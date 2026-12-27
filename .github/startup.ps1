@@ -42,7 +42,14 @@ $polite = Start-Process "$folder\Polite\app.exe" -PassThru
 $stubborn = Start-Process "$folder\Stubborn\app.exe" -PassThru
 $now = [DateTime]::UtcNow
 $closer = [Activator]::CreateInstance($app.GetType('Backshift.Windows.StartupCloser'), $any, $null, @($settings, $now), $null)
-for ($i = 1; $i -le 30; $i++) { Start-Sleep 1; [void]$closer.GetType().GetMethod('Tick', $any).Invoke($closer, @($now.AddSeconds($i))) }
+for ($i = 1; $i -le 45; $i++) {
+  Start-Sleep 1
+  [void]$closer.GetType().GetMethod('Tick', $any).Invoke($closer, @($now.AddSeconds($i)))
+  if ($i -ge 12 -and $polite.HasExited) { break }
+}
+Get-Content "$env:LOCALAPPDATA\Backshift\*.log" | Select-Object -Last 15 | ForEach-Object { Write-Host "log   $_" }
+Get-ChildItem $folder -Recurse -Filter *.txt | ForEach-Object { Write-Host "said  $($_.Directory.Name): $(Get-Content $_.FullName)" }
+Write-Host "Session $((Get-Process -Id $PID).SessionId), after $i seconds"
 Check 'The polite app closed' $polite.HasExited 'True'
 Check 'It quit normally' (Get-Content "$folder\Polite\app.exe.txt") 'quit normally'
 Check 'The stubborn app was asked' ((Get-Content "$folder\Stubborn\app.exe.txt") -like 'refused*') 'True'
