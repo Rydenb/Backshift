@@ -31,8 +31,11 @@ namespace Backshift.Windows
         private DateTime? _endBy;
         private bool _startAll;
         private StartupCloser _closer;
+        private readonly MacroWindow _macro;
         private string _lastReport = "";
         private DateTime _lastReportAt;
+
+        private Helper() => _macro = new MacroWindow(_starter);
 
         public static int Run()
         {
@@ -147,8 +150,7 @@ namespace Backshift.Windows
                     ReplaceList(message.List ?? new List<ProgramEntry>(), now);
                     _startAll |= message.StartAll;
                     // Only in the second desktop. On the person's own one these apps are theirs.
-                    if (message.StartAll && message.BlockStartup && !_preview && ChildSession.Current != _appSession)
-                        _closer = new StartupCloser(new Settings { Programs = message.List, BlockStartup = true, StartupExceptions = message.StartupExceptions ?? new List<string>() }, now);
+                    if (message.StartAll) CloseStartupApps(message, now);
                     break;
                 case LinkMessage.StartOne:
                     _runners.FirstOrDefault(r => r.Entry.Id == message.Id)?.StartAt(now);
@@ -156,10 +158,31 @@ namespace Backshift.Windows
                 case LinkMessage.CloseOne:
                     _runners.FirstOrDefault(r => r.Entry.Id == message.Id)?.Close(now);
                     break;
+                case LinkMessage.CloseStartup:
+                    CloseStartupApps(message, now);
+                    break;
+                case LinkMessage.EditOne:
+                    ProgramEntry edit = _runners.FirstOrDefault(r => r.Entry.Id == message.Id)?.Entry;
+                    if (edit != null) _macro.Open(edit.Watch.Length > 0 ? StartupApp.ProcessNameOf(edit.Watch) : Revolution.ProcessName(edit.Target), Revolution.PauseKey);
+                    break;
+                case LinkMessage.EditDone:
+                    ProgramEntry done = _runners.FirstOrDefault(r => r.Entry.Id == message.Id)?.Entry;
+                    if (done != null) _macro.Close(done.StartKey.Length > 0 ? done.StartKey : Revolution.DefaultStartKey);
+                    break;
                 case LinkMessage.End:
                     End(now);
                     break;
             }
+        }
+
+        private void CloseStartupApps(LinkMessage message, DateTime now)
+        {
+            if (!message.BlockStartup || _preview || ChildSession.Current == _appSession) return;
+            _closer = new StartupCloser(new Settings
+            {
+                Programs = message.List ?? new List<ProgramEntry>(), BlockStartup = true,
+                StartupExceptions = message.StartupExceptions ?? new List<string>(), StartupExtras = message.StartupExtras ?? new List<string>()
+            }, now);
         }
 
         private void ReplaceList(List<ProgramEntry> entries, DateTime now)

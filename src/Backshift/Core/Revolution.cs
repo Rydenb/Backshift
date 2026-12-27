@@ -12,6 +12,7 @@ namespace Backshift.Core
     {
         public const string Name = "Revolution Macro";
         public const string DefaultStartKey = "F1";
+        public const string PauseKey = "F2";
         // From the moment its window is up. It loads its settings and AI models first.
         public const int StartKeyDelay = 15;
         private const int LeastWidth = 1366, LeastHeight = 768;

@@ -179,6 +179,22 @@ namespace Backshift.App
         public void StartProgram(string id) => _link.Send(new LinkMessage { Type = LinkMessage.StartOne, Id = id });
         public void CloseProgram(string id) => _link.Send(new LinkMessage { Type = LinkMessage.CloseOne, Id = id });
 
+        /// <summary>Pauses the macro and shows its window large, and the other way around.</summary>
+        public void EditProgramInside(string id) => _link.Send(new LinkMessage { Type = LinkMessage.EditOne, Id = id });
+        public void FinishEditing(string id) => _link.Send(new LinkMessage { Type = LinkMessage.EditDone, Id = id });
+
+        /// <summary>For after the choice of startup apps changed.</summary>
+        public void CloseStartupApps()
+        {
+            if (Phase == Phase.Running) Send(LinkMessage.CloseStartup, false);
+        }
+
+        private void Send(string type, bool startAll) => _link.Send(new LinkMessage
+        {
+            Type = type, List = _file.Settings.Programs, StartAll = startAll, BlockStartup = _file.Settings.BlockStartup,
+            StartupExceptions = _file.Settings.StartupExceptions, StartupExtras = _file.Settings.StartupExtras
+        });
+
         /// <summary>Tells the helper about an edited list. New programs wait to be started by hand.</summary>
         public void ListChanged() => _link.Send(new LinkMessage { Type = LinkMessage.Programs, List = _file.Settings.Programs });
 
@@ -230,8 +246,7 @@ namespace Backshift.App
         {
             // The helper skips programs that are already open, so asking again never opens two.
             bool firstTime = Phase == Phase.Opening;
-            _link.Send(new LinkMessage { Type = LinkMessage.Programs, List = _file.Settings.Programs, StartAll = firstTime,
-                BlockStartup = _file.Settings.BlockStartup, StartupExceptions = _file.Settings.StartupExceptions });
+            Send(LinkMessage.Programs, firstTime);
             if (!firstTime)
             {
                 Say(null, null);

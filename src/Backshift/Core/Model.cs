@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.Serialization;
 
 namespace Backshift.Core
@@ -111,6 +112,9 @@ namespace Backshift.Core
         /// <summary>Names of the ones that may open in there anyway.</summary>
         [DataMember(Name = "startupExceptions")] public List<string> StartupExceptions;
 
+        /// <summary>Process names of others that open in there by themselves and should be closed.</summary>
+        [DataMember(Name = "startupExtras")] public List<string> StartupExtras;
+
         /// <summary>Ask GitHub for a newer version now and then.</summary>
         [DataMember(Name = "updates")] public bool Updates;
 
@@ -152,6 +156,7 @@ namespace Backshift.Core
             Updates = true;
             BlockStartup = true;
             StartupExceptions = new List<string>();
+            StartupExtras = StartupApp.KnownExtras.ToList();
             Schedule = new Schedule();
             Look = "";
             Presets = new List<Preset>();
@@ -164,6 +169,7 @@ namespace Backshift.Core
             Schedule = Schedule ?? new Schedule();
             Look = Look ?? "";
             StartupExceptions = StartupExceptions ?? new List<string>();
+            StartupExtras = StartupExtras ?? StartupApp.KnownExtras.ToList();
             Presets = Presets ?? new List<Preset>();
             Presets.RemoveAll(p => p == null || string.IsNullOrEmpty(p.Name));
             if (!HasPreset(CurrentPreset)) CurrentPreset = Presets.Count == 0 ? "" : Presets[0].Name;

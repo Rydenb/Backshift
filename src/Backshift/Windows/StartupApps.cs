@@ -38,7 +38,8 @@ namespace Backshift.Windows
             .Select(g => g.First()).OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
 
         /// <summary>The ones to keep out: not an exception, and not on the list of programs.</summary>
-        public static List<StartupApp> Unwanted(Settings settings) => Unwanted(Find(), settings).Select(f => f.App).ToList();
+        public static List<StartupApp> Unwanted(Settings settings) => Unwanted(Find(), settings).Select(f => f.App)
+            .Concat(settings.BlockStartup ? settings.StartupExtras.Select(n => new StartupApp { Name = n, Process = n }) : new StartupApp[0]).ToList();
 
         private static IEnumerable<Found> Unwanted(IEnumerable<Found> all, Settings settings) => !settings.BlockStartup ? Enumerable.Empty<Found>()
             : all.Where(f => !settings.StartupExceptions.Contains(f.App.Name, StringComparer.OrdinalIgnoreCase) && !f.App.IsNeeded(settings.Programs));
@@ -134,6 +135,7 @@ namespace Backshift.Windows
             Try(() => FindShortcuts(found, Environment.SpecialFolder.Startup, Approved + "StartupFolder"));
             Try(() => FindShortcuts(found, Environment.SpecialFolder.CommonStartup, null));
             Try(() => FindStoreApps(found));
+            Try(() => FindTasks(found));
 
             string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
             return found.Where(f => f.App.Package.Length > 0 || f.App.Path.Length > 0 && !StartupApp.IsIn(f.App.Path, windows) &&
@@ -196,6 +198,38 @@ namespace Backshift.Windows
                 }
             }
         }
+
+        /// <summary>Some laptop makers open theirs with a scheduled task instead. Those of administrators stay hidden.</summary>
+        private static void FindTasks(List<Found> found)
+        {
+            const int includeHidden = 1, atLogon = 9, runsFile = 0;
+            Type type = Type.GetTypeFromProgID("Schedule.Service", true);
+            object service = Activator.CreateInstance(type);
+            Call(service, "Connect");
+            var folders = new Queue<object>();
+            folders.Enqueue(Call(service, "GetFolder", "\\"));
+            while (folders.Count > 0)
+            {
+                object folder = folders.Dequeue();
+                foreach (object task in Each(Call(folder, "GetTasks", includeHidden)))
+                {
+                    if (!(bool)Get(task, "Enabled")) continue;
+                    object definition = Get(task, "Definition");
+                    if (!Each(Get(definition, "Triggers")).Any(t => (int)Get(t, "Type") == atLogon)) continue;
+                    foreach (object action in Each(Get(definition, "Actions")).Where(a => (int)Get(a, "Type") == runsFile))
+                    {
+                        string file = Environment.ExpandEnvironmentVariables((Get(action, "Path") as string ?? "").Trim().Trim('"'));
+                        found.Add(new Found { App = new StartupApp { Name = (string)Get(task, "Name"), Path = file } });
+                    }
+                }
+                foreach (object inner in Each(Call(folder, "GetFolders", 0)))
+                    if ((string)Get(inner, "Path") != "\\Microsoft") folders.Enqueue(inner);
+            }
+        }
+
+        private static object Call(object on, string name, params object[] values) => on.GetType().InvokeMember(name, BindingFlags.InvokeMethod, null, on, values);
+        private static object Get(object on, string name) => on.GetType().InvokeMember(name, BindingFlags.GetProperty, null, on, null);
+        private static List<object> Each(object all) => ((System.Collections.IEnumerable)all).Cast<object>().ToList();
 
         // One place that can't be read shouldn't hide the others.
         private static void Try(Action look)

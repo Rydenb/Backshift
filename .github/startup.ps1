@@ -1,20 +1,29 @@
 # Checks on real Windows that startup apps are switched off and back, and that they're closed without force.
 $ErrorActionPreference = 'Stop'
 $folder = Join-Path $env:RUNNER_TEMP 'startup'
-[void](New-Item -ItemType Directory -Force "$folder\Polite", "$folder\Stubborn")
+[void](New-Item -ItemType Directory -Force "$folder\Polite", "$folder\Stubborn", "$folder\Message")
 Add-Type -OutputType WindowsApplication -OutputAssembly "$folder\Polite\app.exe" -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
 using System; using System.IO; using System.Windows.Forms;
 public class App : Form {
+  // Polite hides when its window closes, like most apps with a tray icon. Stubborn refuses everything.
   static bool stubborn = Application.ExecutablePath.Contains("Stubborn");
   static string log = Application.ExecutablePath + ".txt";
-  [STAThread] static void Main() { Application.Run(new App()); File.AppendAllText(log, "quit normally"); }
+  [STAThread] static void Main() {
+    if (Application.ExecutablePath.Contains("Message")) { MessageBox.Show("No display", "Some tool"); return; }
+    Application.Run(new App()); File.AppendAllText(log, "quit normally"); }
   protected override void WndProc(ref Message m) {
     if (m.Msg == 0x11 && stubborn) { File.AppendAllText(log, "refused "); m.Result = IntPtr.Zero; return; }
+    if (m.Msg == 0x10 && stubborn) return;
+    if (m.Msg == 0x10 && Visible) { Hide(); return; }
+    if (m.Msg == 0x100) File.AppendAllText(log, "key" + (int)m.WParam + " ");
     base.WndProc(ref m);
   }
 }
 '@
 Copy-Item "$folder\Polite\app.exe" "$folder\Stubborn\app.exe"
+Copy-Item "$folder\Polite\app.exe" "$folder\Message\message.exe"
+$action = New-ScheduledTaskAction -Execute "$folder\Task\tool.exe"
+[void](Register-ScheduledTask -TaskName 'Laptop tool' -Action $action -Trigger (New-ScheduledTaskTrigger -AtLogOn))
 
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $switches = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
@@ -29,10 +38,14 @@ $any = [Reflection.BindingFlags]'Static,Instance,Public,NonPublic'
 $settings = [Activator]::CreateInstance($app.GetType('Backshift.Core.Settings'), $true)
 [void]$settings.GetType().GetField('StartupExceptions', $any).GetValue($settings).Add('Exception')
 $startup = $app.GetType('Backshift.Windows.StartupApps')
+[void]$app.GetType('Backshift.Windows.Log').GetMethod('Open', $any).Invoke($null, @('check'))
 function Read-Switch($name) { $value = (Get-ItemProperty $switches).$name; if ($null -eq $value) { 'none' } else { $value[0] } }
 function Check($what, $is, $should) { if ("$is" -ne "$should") { throw "$what is '$is' and should be '$should'" }; Write-Host "ok    $what" }
 
-Write-Host "Found: $(($startup.GetMethod('List', $any).Invoke($null, @()) | ForEach-Object { $_.GetType().GetField('Name', $any).GetValue($_) }) -join ', ')"
+$settings.GetType().GetField('StartupExtras', $any).SetValue($settings, [System.Collections.Generic.List[string]]@('message'))
+$names = ($startup.GetMethod('List', $any).Invoke($null, @()) | ForEach-Object { $_.GetType().GetField('Name', $any).GetValue($_) }) -join ', '
+Write-Host "Found: $names"
+Check 'Scheduled tasks are found' ($names -like '*Laptop tool*') 'True'
 [void]$startup.GetMethod('Hold', $any).Invoke($null, @($settings))
 Check 'Switched off while opening' "$(Read-Switch Polite) $(Read-Switch Stubborn) $(Read-Switch Exception)" '3 3 none'
 [void]$startup.GetMethod('Release', $any).Invoke($null, @())
@@ -45,11 +58,24 @@ function Wait-Closer($closer, $process, $now) {
   }
   Write-Host "Closed: $($process.HasExited), after $i seconds"
 }
-$now = [DateTime]::UtcNow
-$polite = Start-Process "$folder\Polite\app.exe" -PassThru
-Wait-Closer ([Activator]::CreateInstance($app.GetType('Backshift.Windows.StartupCloser'), $any, $null, @($settings, $now), $null)) $polite $now
+# The macro's window: paused, large and in front, then back to how it was.
+$macro = Start-Process "$folder\Polite\app.exe" -PassThru
+Start-Sleep 2
+Add-Type 'using System; using System.Runtime.InteropServices; public static class W { [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr w); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); }'
+$macro.Refresh(); $window = $macro.MainWindowHandle
+$starter = [Activator]::CreateInstance($app.GetType('Backshift.Windows.ProgramStarter'), $true)
+$type = $app.GetType('Backshift.Windows.MacroWindow')
+$view = [Activator]::CreateInstance($type, $any, $null, @($starter), $null)
+[void]$type.GetMethod('Open', $any).Invoke($view, @('app', 'F2')); Start-Sleep 1
+Check 'Macro window is large' ([W]::IsZoomed($window)) 'True'
+Check 'Macro window is in front' ([W]::GetForegroundWindow() -eq $window) 'True'
+[void]$type.GetMethod('Close', $any).Invoke($view, @('F1')); Start-Sleep 1
+Check 'Macro window is back' ([W]::IsZoomed($window)) 'False'
+Check 'The start key arrived' ((Get-Content "$folder\Polite\app.exe.txt") -like '*key112*') 'True'
+$macro.Kill(); $macro.WaitForExit()
 Remove-Item "$folder\Polite\app.exe.txt"
 
+$message = Start-Process "$folder\Message\message.exe" -PassThru
 $polite = Start-Process "$folder\Polite\app.exe" -PassThru
 $stubborn = Start-Process "$folder\Stubborn\app.exe" -PassThru
 $now = [DateTime]::UtcNow
@@ -59,6 +85,7 @@ Start-Sleep 2
 Get-Content "$env:LOCALAPPDATA\Backshift\*.log" | Select-Object -Last 15 | ForEach-Object { Write-Host "log   $_" }
 Get-ChildItem $folder -Recurse -Filter *.txt | ForEach-Object { Write-Host "said  $($_.Directory.Name): $(Get-Content $_.FullName)" }
 Write-Host "Session $((Get-Process -Id $PID).SessionId)"
+Check 'The error message closed' $message.HasExited 'True'
 Check 'The polite app closed' $polite.HasExited 'True'
 Check 'It quit normally' (Get-Content "$folder\Polite\app.exe.txt") 'quit normally'
 Check 'The stubborn app was asked' ((Get-Content "$folder\Stubborn\app.exe.txt") -like 'refused*') 'True'

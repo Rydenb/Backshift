@@ -26,6 +26,8 @@ namespace Backshift.App
         private readonly Label _hint = new Words { AutoEllipsis = true, ForeColor = Theme.Soft, Font = Theme.Text(9.75f) };
         private readonly AppButton _toCorner = new AppButton("Corner", ButtonLook.Quiet, Glyph.Corner);
         private readonly AppButton _hide = new AppButton("Hide", ButtonLook.Quiet, Glyph.Hide);
+        private readonly AppButton _edit = new AppButton("Revolution settings", ButtonLook.Quiet, Glyph.Sliders);
+        private string _editing;
         private readonly Stage _stage = new Stage { Dock = DockStyle.Fill };
         private readonly Sidebar _side = new Sidebar { Dock = DockStyle.Left };
 
@@ -73,7 +75,7 @@ namespace Backshift.App
             DoubleBuffered = true;
 
             _header.Height = Theme.S(52);
-            _header.Controls.AddRange(new Control[] { _state, _hint, _toCorner, _hide });
+            _header.Controls.AddRange(new Control[] { _state, _hint, _edit, _toCorner, _hide });
             _header.Paint += (s, e) => Theme.Dot(e.Graphics, StateColor, Theme.S(21), _header.Height / 2f, Theme.S(4));
             _header.Layout += (s, e) => LayoutHeader();
             _strip.Height = Theme.S(38);
@@ -91,6 +93,7 @@ namespace Backshift.App
 
             _side.Presets.Click += (s, e) => ShowPresetMenu();
             _side.Schedule.Click += (s, e) => ShowSchedule();
+            _edit.Click += (s, e) => EditRevolution();
             _toCorner.Click += (s, e) => GoToCorner();
             _openFull.Click += (s, e) => LeaveCorner();
             _hide.Click += (s, e) => Park();
@@ -161,6 +164,9 @@ namespace Backshift.App
             _shownPhase = phase;
             _side.Show(_desktop.StatusOf);
             _toCorner.Visible = _hide.Visible = phase == Phase.Running;
+            _edit.Visible = phase == Phase.Running && _desktop.HasPicture && RunningRevolution != null;
+            if (!_edit.Visible) _editing = null;
+            SetText(_edit, _editing == null ? "Revolution settings" : "Done, start macro");
 
             TimeSpan time = _desktop.RunningSince == null ? TimeSpan.Zero : DateTime.UtcNow - _desktop.RunningSince.Value;
             SetText(_state, phase == Phase.Off ? (canStart ? "Ready" : "Not set up yet") : phase == Phase.Opening ? "Opening" : phase == Phase.Closing ? "Closing"
@@ -174,6 +180,7 @@ namespace Backshift.App
             SetText(_hint, phase == Phase.Off ? NextStart()
                 : !_desktop.HasPicture ? ""
                 : _desktop.Title != null ? _desktop.Title + (_desktop.Detail == null ? "" : ". " + _desktop.Detail)
+                : _editing != null ? "The macro is paused. Change its settings in the picture."
                 : _desktop.TakesInput ? "You're in the second desktop. Click outside the picture to leave it."
                 : _advice != null && time < TimeSpan.FromMinutes(3) ? _advice
                 : StopsIn(time) ?? "Click the picture to use it.");
@@ -270,8 +277,9 @@ namespace Backshift.App
             _state.Location = new Point(x, middle - _state.Height / 2);
             int hintLeft = x + _state.Width + Theme.S(12);
             x = _header.Width - Theme.S(12);
-            foreach (AppButton button in new[] { _hide, _toCorner })
+            foreach (AppButton button in new[] { _hide, _toCorner, _edit })
             {
+                if (button == _edit && !_edit.Visible) continue;
                 button.Size = new Size(button.FittingWidth, Theme.S(32));
                 x -= button.Width;
                 button.Location = new Point(x, middle - button.Height / 2);
@@ -503,6 +511,7 @@ namespace Backshift.App
                 dialog.ShowDialog(this);
                 // Startup apps have their own Save button, so there can be something new even after Cancel.
                 _file.Save();
+                _desktop.CloseStartupApps();
                 _update = dialog.Found ?? _update;
             }
             Theme.Use(Palette.Named(_file.Settings.Look), this);
@@ -602,6 +611,28 @@ namespace Backshift.App
             menu.Show(row, new Point(0, row.Height + Theme.S(2)));
         }
 
+        private ProgramEntry RunningRevolution => _file.Settings.Programs.FirstOrDefault(p => Revolution.IsIt(p.Target) && _desktop.StatusOf(p.Id)?.State == ProgramState.Running);
+
+        /// <summary>Changes its settings where it runs. It's paused meanwhile, because it moves the same mouse.</summary>
+        private void EditRevolution()
+        {
+            if (_editing != null)
+            {
+                ReleaseControl();
+                _desktop.FinishEditing(_editing);
+                _editing = null;
+                Refresh();
+                return;
+            }
+            ProgramEntry entry = RunningRevolution;
+            if (entry == null) return;
+            _editing = entry.Id;
+            // The larger the picture, the easier it is to read.
+            WindowState = FormWindowState.Maximized;
+            _desktop.EditProgramInside(entry.Id);
+            TakeControl();
+        }
+
         /// <summary>
         /// Opens it on the person's own desktop, where it's easy to set up. It keeps its settings in files,
         /// and both desktops use the same ones. How those files work isn't documented, so nothing else touches them.
@@ -610,6 +641,11 @@ namespace Backshift.App
         {
             string file = Environment.ExpandEnvironmentVariables(entry.Target);
             string problem = null;
+            if (_edit.Visible)
+            {
+                if (_editing == null) EditRevolution();
+                return;
+            }
             if (_desktop.Phase != Phase.Off)
                 problem = "Revolution is running in the second desktop. Click the picture and change its settings there, or press Stop first.";
             else if (!System.IO.File.Exists(file)) problem = "There's no file at " + file + ". Click Revolution in the list, then Edit, and choose it again.";

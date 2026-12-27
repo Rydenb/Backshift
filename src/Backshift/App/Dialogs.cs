@@ -397,18 +397,26 @@ namespace Backshift.App
             List<StartupApp> apps = StartupApps.List();
             Caption(apps.Count == 0 ? "No apps open with Windows on this PC" : "Keep out");
             var picks = apps.Select(a => Check(a.Name, !settings.StartupExceptions.Contains(a.Name, StringComparer.OrdinalIgnoreCase), 4)).ToArray();
+            // Whatever else is open in there now, such as a tool that Windows starts in a way this can't see.
+            int? session = Environment.OSVersion.Platform == PlatformID.Win32NT ? ChildSession.Id : null;
+            List<string> open = session == null || session == ChildSession.Current ? new List<string>() : ChildSession.ProgramsIn(session.Value);
+            List<string> others = settings.StartupExtras.Concat(StartupApp.Others(open, settings.Programs, apps))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (others.Count > 0) Caption("Also close these when they open in there");
+            var extras = others.Select(n => Check(n, settings.StartupExtras.Contains(n, StringComparer.OrdinalIgnoreCase), 4)).ToArray();
+            Hint("Something missing? Come back here while it's open in the second desktop.");
             void Match()
             {
-                foreach (Toggle pick in picks) pick.Enabled = block.Checked;
+                foreach (Toggle pick in picks.Concat(extras)) pick.Enabled = block.Checked;
             }
             block.CheckedChanged += (s, e) => Match();
             Match();
-            if (apps.Count > 0) Hint("Changes count from the next start.");
 
             AppButton save = Primary("Save"), cancel = Plain("Cancel", DialogResult.Cancel);
             save.Click += (s, e) =>
             {
                 settings.BlockStartup = block.Checked;
+                settings.StartupExtras = extras.Where(x => x.Checked).Select(x => x.Text).ToList();
                 // Keeps the choice for apps that aren't on the list right now.
                 settings.StartupExceptions = settings.StartupExceptions.Where(n => !apps.Any(a => string.Equals(a.Name, n, StringComparison.OrdinalIgnoreCase)))
                     .Concat(picks.Where(p => !p.Checked).Select(p => p.Text)).ToList();

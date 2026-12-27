@@ -51,6 +51,9 @@ namespace Backshift.Core
         public const string StartOne = "start";
         public const string CloseOne = "close";
         public const string End = "end";
+        public const string EditOne = "edit";
+        public const string EditDone = "editDone";
+        public const string CloseStartup = "closeStartup";
         // From the helper
         public const string Hello = "hello";
         public const string StatusReport = "status";
@@ -63,6 +66,7 @@ namespace Backshift.Core
         [DataMember(Name = "startAll", EmitDefaultValue = false)] public bool StartAll;
         [DataMember(Name = "blockStartup", EmitDefaultValue = false)] public bool BlockStartup;
         [DataMember(Name = "startupExceptions", EmitDefaultValue = false)] public List<string> StartupExceptions;
+        [DataMember(Name = "startupExtras", EmitDefaultValue = false)] public List<string> StartupExtras;
         [DataMember(Name = "id", EmitDefaultValue = false)] public string Id;
         [DataMember(Name = "programs", EmitDefaultValue = false)] public List<ProgramEntry> List;
         [DataMember(Name = "status", EmitDefaultValue = false)] public List<ProgramStatus> Status;
