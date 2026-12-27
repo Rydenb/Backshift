@@ -233,6 +233,39 @@ namespace Backshift.Windows
         [DllImport("user32.dll")]
         public static extern bool ShowWindow(IntPtr window, int command);
 
+        public const int SW_MAXIMIZE = 3, SW_RESTORE = 9;
+        public const int GWL_STYLE = -16, WS_MAXIMIZEBOX = 0x10000;
+        public const int WM_CLOSE = 0x10;
+        public const ushort VK_MENU = 0x12;
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct WINDOWPLACEMENT
+        {
+            public int length, flags, showCmd;
+            public int MinX, MinY, MaxX, MaxY;
+            public RECT Normal;
+        }
+
+        [DllImport("user32.dll")]
+        public static extern bool GetWindowPlacement(IntPtr window, ref WINDOWPLACEMENT placement);
+
+        [DllImport("user32.dll")]
+        public static extern bool SetWindowPlacement(IntPtr window, ref WINDOWPLACEMENT placement);
+
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+        public static extern int GetWindowLong(IntPtr window, int index);
+
+        public delegate bool WindowCallback(IntPtr window, IntPtr data);
+
+        [DllImport("user32.dll")]
+        public static extern bool EnumWindows(WindowCallback callback, IntPtr data);
+
+        [DllImport("user32.dll")]
+        public static extern uint GetWindowThreadProcessId(IntPtr window, out int process);
+
+        [DllImport("user32.dll", EntryPoint = "PostMessageW")]
+        public static extern bool PostMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+
         [DllImport("user32.dll")]
         public static extern bool IsWindowVisible(IntPtr window);
 

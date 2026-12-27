@@ -37,7 +37,7 @@ Backshift recognizes [Revolution Macro](https://revolutionmacro.com/docs/) and f
 
 Good to know:
 
-- To change its settings, click it in the list and choose **Change Revolution's settings** while Backshift is stopped. Revolution opens on your own desktop and uses the same settings in the second one. Close it before you press Start.
+- To change its settings while it runs, click **Revolution settings** above the picture. Backshift pauses the macro, so it doesn't fight you for the mouse, and shows Revolution's window large. **Done, start macro** puts it back and presses the start key. While Backshift is stopped, **Change Revolution's settings** opens it on your own desktop instead. Close it before you press Start.
 - If you changed Revolution's start key, choose the same one in Backshift.
 - Close Revolution and any leftover Roblox on your own desktop first. If you want to play there yourself, wait until the macro is in the game.
 - Install Revolution's updates before you leave it alone for the night. An update window can keep F1 from starting it.
@@ -68,7 +68,7 @@ To look right away or to turn this off, open Settings. The request contains noth
 
 - **It's still you.** Both desktops use the same Windows account, files and Roblox sign-in. This separates the mouse and keyboard. It isn't a sandbox, so only run macros you trust.
 - **Two Roblox accounts:** start the macro's account first. Then join with your other account from a web browser on your own desktop.
-- **Your startup apps stay out.** Windows would open them in there too, because it treats the second desktop as a new sign-in. Backshift switches them off while it opens, puts the switches back about 90 seconds later, and asks any that open anyway to quit normally. It never forces one, so none of them reports a crash. Choose which ones under Settings > Startup apps.
+- **Your startup apps stay out.** Windows would open them in there too, because it treats the second desktop as a new sign-in. Backshift switches them off while it opens, puts the switches back about 90 seconds later, and asks any that open anyway to quit normally. It never forces one, so none of them reports a crash. Choose which ones under Settings > Startup apps. If something else opens in there, go to the same place while it's open and tick it.
 - **Programs that need administrator rights** may not start in the second desktop.
 - **Press Stop before you shut down.** Otherwise Windows may say someone else is still using the PC.
 - **Whether macros are allowed is up to each game.** Backshift can't protect your account, so check the rules first.

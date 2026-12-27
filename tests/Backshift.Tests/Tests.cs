@@ -591,6 +591,7 @@ internal static class Tests
         Same(true, settings.Updates);
         Same(true, settings.BlockStartup);
         Same(0, settings.StartupExceptions.Count);
+        Same("XRiteColorAssistant", string.Join(",", settings.StartupExtras));
         Same(false, settings.Schedule.On);
         Same(0, settings.Presets.Count);
         Same(0, settings.StopAfterMinutes);
@@ -632,6 +633,16 @@ internal static class Tests
         var spotify = new StartupApp { Package = "SpotifyAB.SpotifyMusic_zpdnekdrzrea0" };
         Same(true, spotify.Owns(@"C:\Program Files\WindowsApps\SpotifyAB.SpotifyMusic_1.2.3.0_x64__zpdnekdrzrea0\Spotify.exe", new string[0]));
         Same(false, spotify.Owns(@"C:\Program Files\WindowsApps\SpotifyAB.Other_1.2.3.0_x64__zpdnekdrzrea0\Spotify.exe", new string[0]));
+    }
+
+    public static void Others_in_the_second_desktop_can_be_picked()
+    {
+        var xrite = new StartupApp { Process = "XRiteColorAssistant" };
+        Same(true, xrite.Owns(@"C:\Program Files (x86)\X-Rite Color Assistant\xritecolorassistant.EXE", new string[0]));
+        Same(false, xrite.Owns(@"C:\Program Files (x86)\X-Rite Color Assistant\Other.exe", new string[0]));
+        var programs = new[] { new ProgramEntry { Target = @"C:\Rev\RevolutionMacro.exe", Watch = "RevolutionMacro" }, new ProgramEntry { Target = @"C:\a\Tool.exe" } };
+        var known = new[] { new StartupApp { Path = @"C:\Discord\Discord.exe" } };
+        Same("Xampp", string.Join(",", StartupApp.Others(new[] { "RevolutionMacro", "tool", "RobloxPlayerBeta", "Discord", "AutoHotkey64", "Xampp" }, programs, known)));
     }
 
     public static void Programs_on_the_list_are_never_kept_out()

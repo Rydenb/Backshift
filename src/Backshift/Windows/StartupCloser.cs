@@ -89,6 +89,9 @@ namespace Backshift.Windows
                     }
                 }
             }
+            // Takes an error message off the screen at once. Many apps only hide when their window closes,
+            // and the request after this makes them quit.
+            CloseWindows(new HashSet<int>(open.Select(o => o.Value.dwProcessId)));
             // Each on its own, because a single refusal counts for everything that was asked together, and a
             // stubborn one can take half a minute.
             Task.WaitAll(open.GroupBy(o => o.Key, o => o.Value).Select(app => Task.Run(() =>
@@ -96,6 +99,17 @@ namespace Backshift.Windows
                 int error = AskToClose(app.ToArray());
                 Log.Write(app.Key.Name + (error == 0 ? " was closed in here, because it opens with Windows" : " stays open. Windows answered " + error));
             })).ToArray());
+        }
+
+        private static void CloseWindows(HashSet<int> processes)
+        {
+            if (processes.Count == 0) return;
+            Native.EnumWindows((window, _) =>
+            {
+                Native.GetWindowThreadProcessId(window, out int process);
+                if (processes.Contains(process) && Native.IsWindowVisible(window)) Native.PostMessage(window, Native.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+                return true;
+            }, IntPtr.Zero);
         }
 
         private static Native.RM_UNIQUE_PROCESS Identify(Process process)

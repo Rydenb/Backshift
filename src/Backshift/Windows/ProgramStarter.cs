@@ -42,6 +42,12 @@ namespace Backshift.Windows
 
         public void PressKey(string key)
         {
+            if (key == "")
+            {
+                // Letting go of Alt does nothing by itself, but it counts as input from this program.
+                Send(Native.VK_MENU, Native.KEYEVENTF_KEYUP);
+                return;
+            }
             ushort code = StartKey.CodeOf(key);
             if (code == 0) return;
             uint flags = StartKey.IsExtended(code) ? Native.KEYEVENTF_EXTENDEDKEY : 0;

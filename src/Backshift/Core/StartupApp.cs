@@ -12,7 +12,16 @@ namespace Backshift.Core
     /// </summary>
     internal sealed class StartupApp
     {
+        /// <summary>
+        /// Opened by a hidden task that only an administrator can see, and no use without a real screen.
+        /// X-Rite's shows an error about the missing laptop display.
+        /// </summary>
+        public static readonly string[] KnownExtras = { "XRiteColorAssistant" };
+
         public string Name = "";
+
+        /// <summary>For one that's only known by its process name. Empty otherwise.</summary>
+        public string Process = "";
 
         /// <summary>The file it starts. Empty for an app from the Microsoft Store.</summary>
         public string Path = "";
@@ -34,6 +43,7 @@ namespace Backshift.Core
         public bool Owns(string process, IEnumerable<string> sharedFolders)
         {
             if (string.IsNullOrEmpty(process)) return false;
+            if (Process.Length > 0) return string.Equals(ProcessNameOf(process), Process, StringComparison.OrdinalIgnoreCase);
             if (Package.Length > 0)
             {
                 int cut = Package.LastIndexOf('_');
@@ -57,6 +67,19 @@ namespace Backshift.Core
 
         public static bool IsIn(string file, string folder) =>
             folder.Length > 0 && file.StartsWith(folder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+
+        public static string ProcessNameOf(string file) => Regex.Replace(file.Substring(file.LastIndexOf('\\') + 1), @"\.exe$", "", RegexOptions.IgnoreCase);
+
+        /// <summary>
+        /// What's open in the second desktop and is neither on the list nor a startup app that's already known.
+        /// Macros open Roblox and helpers of their own, so those are left out as well.
+        /// </summary>
+        public static List<string> Others(IEnumerable<string> open, IEnumerable<ProgramEntry> programs, IEnumerable<StartupApp> known)
+        {
+            var not = new HashSet<string>(programs.SelectMany(p => new[] { p.Watch, p.IsLink ? "" : ProcessNameOf(p.Target.Trim().Trim('"')) })
+                .Concat(known.Select(a => ProcessNameOf(a.Path))), StringComparer.OrdinalIgnoreCase);
+            return open.Where(n => !not.Contains(n) && n.IndexOf("Roblox", StringComparison.OrdinalIgnoreCase) < 0 && !RunsScripts("\\" + n + ".exe")).ToList();
+        }
 
         public static string FolderOf(string file) => file.Substring(0, Math.Max(0, file.LastIndexOf('\\')));
     }
