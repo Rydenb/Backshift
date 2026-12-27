@@ -9,16 +9,16 @@ using Backshift.Windows;
 
 namespace Backshift.App
 {
-    /// <summary>Shared layout for the small windows: one column on card stock, buttons at the bottom.</summary>
-    internal abstract class CardDialog : Form
+    /// <summary>Shared layout for the small windows: one column, buttons at the bottom.</summary>
+    internal abstract class AppDialog : Form
     {
         protected const int Column = 400;
         private readonly TableLayoutPanel _rows;
 
-        protected CardDialog(string title)
+        protected AppDialog(string title)
         {
             Text = title;
-            BackColor = Theme.Card;
+            BackColor = Theme.Side;
             ForeColor = Theme.Ink;
             Font = Theme.Text(9.75f);
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -31,48 +31,50 @@ namespace Backshift.App
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 ColumnCount = 1,
-                Padding = new Padding(Theme.S(24), Theme.S(18), Theme.S(24), Theme.S(18))
+                Padding = new Padding(Theme.S(24), Theme.S(12), Theme.S(24), Theme.S(20))
             };
             Controls.Add(_rows);
         }
 
-        protected T Row<T>(T control, int above = 4) where T : Control
+        protected T Row<T>(T control, int above = 6) where T : Control
         {
             // Labels start their text a little to the right of their edge. This lines the rest up with them.
-            control.Margin = new Padding(control is Label ? 0 : Theme.S(4), Theme.S(above), 0, 0);
+            control.Margin = new Padding(control is Label ? 0 : Theme.S(3), Theme.S(above), 0, 0);
             _rows.Controls.Add(control);
             return control;
         }
 
-        protected Label Caption(string text) =>
-            Row(new Label { Text = text, AutoSize = true, Font = Theme.Text(9.75f, FontStyle.Bold) }, 14);
+        protected Label Caption(string text) => Row(new Label { Text = text, AutoSize = true, Font = Theme.Strong(9.75f) }, 16);
 
         protected Label Hint(string text) =>
-            Row(new Label { Text = text, AutoSize = true, ForeColor = Theme.InkSoft, MaximumSize = new Size(Theme.S(Column), 0) });
+            Row(new Label { Text = text, AutoSize = true, ForeColor = Theme.Soft, MaximumSize = new Size(Theme.S(Column), 0) });
 
-        protected TextBox Box(string text) => Row(new TextBox { Text = text, Width = Theme.S(Column) });
+        protected Toggle Check(string text, bool value, int above = 14) => Row(new Toggle(text, value, Column), above);
 
-        protected CheckBox Check(string text, bool value, int above = 14) =>
-            Row(new CheckBox { Text = text, Checked = value, AutoSize = true, FlatStyle = FlatStyle.System }, above);
+        protected static Label Word(string text) => new Label { Text = text, AutoSize = true, Margin = new Padding(0, Theme.S(8), Theme.S(6), 0) };
 
-        protected static Label Word(string text) => new Label { Text = text, AutoSize = true, Margin = new Padding(0, Theme.S(5), Theme.S(6), 0) };
-
-        /// <summary>Several controls next to each other.</summary>
-        protected void Line(params Control[] controls)
+        /// <summary>Several controls next to each other. Without any, it's a place for ones that wrap.</summary>
+        protected FlowLayoutPanel Line(params Control[] controls)
         {
-            var line = new FlowLayoutPanel { AutoSize = true, MaximumSize = new Size(Theme.S(Column + 40), 0) };
+            var line = new FlowLayoutPanel { AutoSize = true, MaximumSize = new Size(Theme.S(Column + 12), 0), WrapContents = controls.Length == 0 };
             foreach (Control control in controls)
             {
-                if (!(control is Label)) control.Margin = new Padding(0, 0, Theme.S(control is CheckBox ? 2 : 8), 0);
+                if (!(control is Label)) control.Margin = new Padding(0, 0, control == controls[controls.Length - 1] ? 0 : Theme.S(8), 0);
                 line.Controls.Add(control);
             }
-            Row(line, 8);
+            return Row(line, 8);
         }
 
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
-            // On a small screen with large text the buttons would end up below the edge.
+            Theme.PaintTitleBar(this);
+            FitScreen();
+        }
+
+        /// <summary>On a small screen with large text the buttons would end up below the edge.</summary>
+        protected void FitScreen()
+        {
             Rectangle area = Screen.FromControl(this).WorkingArea;
             if (Height > area.Height)
             {
@@ -84,41 +86,39 @@ namespace Backshift.App
             Top = Math.Max(area.Top, Math.Min(Top, area.Bottom - Height));
         }
 
-        protected static Button Plain(string text, DialogResult result = DialogResult.None) => new Button
-        {
-            Text = text,
-            DialogResult = result,
-            AutoSize = true,
-            MinimumSize = new Size(Theme.S(92), Theme.S(32)),
-            UseVisualStyleBackColor = true,
-            ForeColor = SystemColors.ControlText
-        };
+        protected static AppButton Plain(string text, DialogResult result = DialogResult.None) => Make(text, ButtonLook.Plain, result);
 
-        protected void Buttons(params Button[] buttons)
+        /// <summary>The button that Enter presses.</summary>
+        protected static AppButton Primary(string text, DialogResult result = DialogResult.None) => Make(text, ButtonLook.Main, result);
+
+        private static AppButton Make(string text, ButtonLook look, DialogResult result)
         {
-            var row = new FlowLayoutPanel
-            {
-                AutoSize = true,
-                Anchor = AnchorStyles.Right,
-                WrapContents = false
-            };
-            foreach (Button button in buttons)
+            var button = new AppButton(text, look) { DialogResult = result };
+            if (look == ButtonLook.Main) button.Font = Theme.Strong(9.75f);
+            button.Size = new Size(Math.Max(Theme.S(88), button.FittingWidth), Theme.S(TextField.FieldHeight));
+            return button;
+        }
+
+        protected void Buttons(params AppButton[] buttons)
+        {
+            var row = new FlowLayoutPanel { AutoSize = true, Anchor = AnchorStyles.Right, WrapContents = false };
+            foreach (AppButton button in buttons)
             {
                 button.Margin = new Padding(Theme.S(8), 0, 0, 0);
                 row.Controls.Add(button);
             }
-            Row(row, 22);
+            Row(row, 24);
         }
     }
 
-    internal sealed class ProgramDialog : CardDialog
+    internal sealed class ProgramDialog : AppDialog
     {
         private readonly ProgramEntry _entry;
-        private readonly TextBox _target, _name, _arguments, _watch;
+        private readonly TextField _target, _name, _arguments, _watch;
         private const string NoKey = "None";
-        private readonly NumericUpDown _delay, _startKeyDelay;
-        private readonly CheckBox _keepOpen, _restartAlong;
-        private readonly ComboBox _startKey;
+        private readonly NumberField _delay, _startKeyDelay;
+        private readonly Toggle _keepOpen, _restartAlong;
+        private readonly Picker _startKey;
         private readonly bool _isNew;
         private readonly Label _revolution;
         private string _suggestedName = "", _setUpFor = "";
@@ -129,9 +129,10 @@ namespace Backshift.App
             _isNew = isNew;
 
             Caption("What should open?");
-            _target = Box(entry.Target);
+            AppButton browse = Plain("Browse");
+            _target = new TextField("What should open", entry.Target, Column) { Width = Theme.S(Column - 8) - browse.Width };
+            Line(_target, browse);
             Hint("Your macro's file, a Roblox game page, a private server link or a place ID.");
-            Button browse = Row(Plain("Choose a file"), 8);
             browse.Click += (s, e) => Browse();
             _revolution = Hint("This is Revolution Macro. It opens Roblox and rejoins by itself, so it doesn't need the game on this list. " +
                 "Put your private server link in its own settings, under Game > Join.");
@@ -139,10 +140,11 @@ namespace Backshift.App
             _revolution.Visible = Revolution.IsIt(entry.Target);
 
             Caption("Name");
-            _name = Box(entry.Name);
+            _name = Row(new TextField("Name", entry.Name, Column));
 
-            Caption("Seconds to wait before starting it");
-            _delay = Row(new NumericUpDown { Maximum = 600, Value = Math.Min(600, entry.DelaySeconds), Width = Theme.S(92) });
+            Caption("Wait before starting it");
+            _delay = new NumberField("Seconds to wait before starting it", entry.DelaySeconds, 0, 600);
+            Line(_delay, Word("seconds"));
             Hint("Counted from the program before it. Give the game time to load before the macro starts.");
 
             _keepOpen = Check("Open it again if it closes", entry.KeepOpen);
@@ -150,34 +152,40 @@ namespace Backshift.App
             _restartAlong = Check("Restart it when a program before it was reopened", entry.RestartAlong, 6);
 
             Caption("Key to press once it's open");
-            _startKey = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Theme.S(110), AccessibleName = "Key" };
-            _startKey.Items.Add(NoKey);
-            foreach (string key in StartKey.Names) _startKey.Items.Add(key);
-            _startKey.SelectedItem = entry.StartKey.Length == 0 ? NoKey : entry.StartKey;
-            if (_startKey.SelectedIndex < 0) _startKey.SelectedIndex = 0;
-            _startKeyDelay = new NumericUpDown
-            {
-                Maximum = 600, Value = Math.Min(600, entry.StartKeyDelaySeconds), Width = Theme.S(70),
-                AccessibleName = "Seconds to wait before pressing the key"
-            };
+            _startKey = new Picker("Key", new[] { NoKey }.Concat(StartKey.Names), 0, 124);
+            if (StartKey.Names.Contains(entry.StartKey)) _startKey.Choice = entry.StartKey;
+            _startKeyDelay = new NumberField("Seconds to wait before pressing the key", entry.StartKeyDelaySeconds, 0, 600);
             Line(_startKey, Word("after"), _startKeyDelay, Word("seconds"));
             Hint("Choose your macro's own start key, and it starts by itself.");
-            _startKey.SelectedIndexChanged += (s, e) => _startKeyDelay.Enabled = _startKey.SelectedIndex > 0;
-            _startKeyDelay.Enabled = _startKey.SelectedIndex > 0;
+            _startKey.Changed += () => _startKeyDelay.Enabled = _startKey.Index > 0;
+            _startKeyDelay.Enabled = _startKey.Index > 0;
 
-            Caption("Arguments (optional)");
-            _arguments = Box(entry.Arguments);
+            AppButton more = Plain("More options");
+            Row(more, 18);
+            var extra = new Control[]
+            {
+                Caption("Arguments"),
+                _arguments = Row(new TextField("Arguments", entry.Arguments, Column)),
+                Caption("Process to watch"),
+                _watch = Row(new TextField("Process to watch", entry.Watch, Column)),
+                Hint("Only needed when the file hands over to a program Backshift can't follow. For Roblox it's " + RobloxLink.PlayerProcess + ".")
+            };
+            foreach (Control control in extra) control.Visible = false;
+            more.Click += (s, e) =>
+            {
+                more.Visible = false;
+                foreach (Control control in extra) control.Visible = true;
+                _arguments.Input.Focus();
+                PerformLayout();
+                FitScreen();
+            };
 
-            Caption("Process to watch (optional)");
-            _watch = Box(entry.Watch);
-            Hint("Only needed when the file hands over to a program Backshift can't follow. For Roblox it's " + RobloxLink.PlayerProcess + ".");
-
-            Button save = Plain(isNew ? "Add" : "Save"), cancel = Plain("Cancel", DialogResult.Cancel);
+            AppButton save = Primary(isNew ? "Add" : "Save"), cancel = Plain("Cancel", DialogResult.Cancel);
             save.Click += (s, e) => Save();
             Buttons(save, cancel);
             AcceptButton = save;
             CancelButton = cancel;
-            _target.Leave += (s, e) => Suggest();
+            _target.Input.Leave += (s, e) => Suggest();
         }
 
         private void Browse()
@@ -189,7 +197,7 @@ namespace Backshift.App
             })
             {
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
-                _target.Text = dialog.FileName;
+                _target.Value = dialog.FileName;
                 Suggest();
             }
         }
@@ -197,17 +205,17 @@ namespace Backshift.App
         /// <summary>Fills in what can be known from the target, without touching what was typed.</summary>
         private void Suggest()
         {
-            string link = RobloxLink.From(_target.Text);
-            if (link != null) _target.Text = link;
+            string link = RobloxLink.From(_target.Value);
+            if (link != null) _target.Value = link;
 
             bool isRevolution = link == null && Revolution.IsIt(Target());
             _revolution.Visible = isRevolution;
             if (isRevolution && _isNew && _setUpFor != Target()) SetUpRevolution();
 
             string name = isRevolution ? Revolution.Name : link != null ? (RobloxLink.IsBeeSwarm(link) ? "Bee Swarm Simulator" : "Roblox") : NameFromPath(Target());
-            if (_name.Text.Length == 0 || _name.Text == _suggestedName) _name.Text = name;
+            if (_name.Value.Length == 0 || _name.Value == _suggestedName) _name.Value = name;
             _suggestedName = name;
-            if (link != null && _watch.Text.Length == 0) _watch.Text = RobloxLink.PlayerProcess;
+            if (link != null && _watch.Value.Length == 0) _watch.Value = RobloxLink.PlayerProcess;
         }
 
         /// <summary>Fills in the settings it needs, once per file, so changes made after that stay.</summary>
@@ -216,16 +224,16 @@ namespace Backshift.App
             _setUpFor = Target();
             var ready = new ProgramEntry { Target = Target() };
             Revolution.SetUp(ready);
-            _startKey.SelectedItem = ready.StartKey;
-            _startKeyDelay.Value = ready.StartKeyDelaySeconds;
-            _delay.Value = ready.DelaySeconds;
+            _startKey.Choice = ready.StartKey;
+            _startKeyDelay.Number = ready.StartKeyDelaySeconds;
+            _delay.Number = ready.DelaySeconds;
             _keepOpen.Checked = ready.KeepOpen;
             _restartAlong.Checked = ready.RestartAlong;
-            _watch.Text = ready.Watch;
+            _watch.Value = ready.Watch;
         }
 
         // "Copy as path" in Explorer adds quotes.
-        private string Target() => _target.Text.Trim().Trim('"');
+        private string Target() => _target.Value.Trim().Trim('"');
 
         private static string NameFromPath(string path)
         {
@@ -253,7 +261,7 @@ namespace Backshift.App
             if (problem != null)
             {
                 MessageBox.Show(this, problem, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                _target.Focus();
+                _target.Input.Focus();
                 return;
             }
             if (Revolution.IsIt(target) && Revolution.IsBadPlace(target) && MessageBox.Show(this,
@@ -261,19 +269,19 @@ namespace Backshift.App
                     "such as C:\\RevolutionMacro, and choose it there.\n\nUse it from here anyway?",
                     Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             _entry.Target = target;
-            _entry.Name = _name.Text.Trim().Length > 0 ? _name.Text.Trim() : "Program";
-            _entry.Arguments = _arguments.Text.Trim();
-            _entry.Watch = _watch.Text.Trim();
-            _entry.DelaySeconds = (int)_delay.Value;
+            _entry.Name = _name.Value.Trim().Length > 0 ? _name.Value.Trim() : "Program";
+            _entry.Arguments = _arguments.Value.Trim();
+            _entry.Watch = _watch.Value.Trim();
+            _entry.DelaySeconds = (int)_delay.Number;
             _entry.KeepOpen = _keepOpen.Checked;
             _entry.RestartAlong = _restartAlong.Checked;
-            _entry.StartKey = _startKey.SelectedIndex > 0 ? (string)_startKey.SelectedItem : "";
-            _entry.StartKeyDelaySeconds = (int)_startKeyDelay.Value;
+            _entry.StartKey = _startKey.Index > 0 ? _startKey.Choice : "";
+            _entry.StartKeyDelaySeconds = (int)_startKeyDelay.Number;
             DialogResult = DialogResult.OK;
         }
     }
 
-    internal sealed class SettingsDialog : CardDialog
+    internal sealed class SettingsDialog : AppDialog
     {
         private static readonly Size[] Sizes =
         {
@@ -283,41 +291,39 @@ namespace Backshift.App
         public SettingsDialog(Settings settings, bool isOff, bool preview) : base("Settings")
         {
             Caption("Size of the second desktop");
-            ComboBox size = Row(new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Theme.S(180) });
             Size current = new Size(settings.Width, settings.Height);
-            foreach (Size option in Sizes.Contains(current) ? Sizes : Sizes.Concat(new[] { current }))
-                size.Items.Add(option.Width + " x " + option.Height);
-            size.SelectedItem = current.Width + " x " + current.Height;
+            Size[] sizes = Sizes.Contains(current) ? Sizes : Sizes.Concat(new[] { current }).ToArray();
+            Picker size = Row(new Picker("Size of the second desktop", sizes.Select(s => s.Width + " x " + s.Height), Array.IndexOf(sizes, current), 180));
             Hint("Most macros expect 1920 x 1080. A smaller one is lighter on your PC.");
 
-            CheckBox sound = Check("Play its sound on this PC", settings.Sound, 18);
-            CheckBox awake = Check("Keep this PC awake while it's running", settings.KeepAwake, 6);
+            Toggle sound = Check("Play its sound on this PC", settings.Sound, 18);
+            Toggle awake = Check("Keep this PC awake while it's running", settings.KeepAwake, 6);
             if (!isOff) Hint("Changes to these count from the next start.");
 
-            CheckBox alerts = Check("Notify me when something stops by itself", settings.Alerts, 18);
+            Toggle alerts = Check("Notify me when something stops by itself", settings.Alerts, 18);
 
             Caption("Colors");
-            ComboBox look = Row(new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Theme.S(180) });
-            foreach (Palette palette in Palette.All) look.Items.Add(palette.Name);
-            look.SelectedItem = Palette.Named(settings.Look).Name;
+            Swatch[] looks = Palette.All.Select(p => new Swatch(p, p == Palette.Named(settings.Look))).ToArray();
+            for (int i = 0; i < looks.Length; i++) looks[i].Margin = new Padding(0, 0, i % 4 == 3 ? 0 : Theme.S(8), Theme.S(6));
+            FlowLayoutPanel swatches = Line();
+            swatches.Controls.AddRange(looks);
 
             Caption("Windows");
             Hint("If you stop using Backshift, you can turn second desktops off again. Other apps that use them would stop working too.");
-            Button undo = Row(Plain("Turn off second desktops"), 8);
+            AppButton undo = Row(Plain("Turn off second desktops"), 8);
             undo.Enabled = isOff && !preview;
             undo.Click += (s, e) => TurnOff();
 
-            Button log = Plain("Open log folder"), save = Plain("Save"), cancel = Plain("Cancel", DialogResult.Cancel);
+            AppButton log = Plain("Open log folder"), save = Primary("Save"), cancel = Plain("Cancel", DialogResult.Cancel);
             log.Click += (s, e) => Process.Start(new ProcessStartInfo(Log.Folder) { UseShellExecute = true });
             save.Click += (s, e) =>
             {
-                string[] parts = ((string)size.SelectedItem).Split('x');
-                settings.Width = int.Parse(parts[0]);
-                settings.Height = int.Parse(parts[1]);
+                settings.Width = sizes[size.Index].Width;
+                settings.Height = sizes[size.Index].Height;
                 settings.Sound = sound.Checked;
                 settings.KeepAwake = awake.Checked;
                 settings.Alerts = alerts.Checked;
-                settings.Look = (string)look.SelectedItem;
+                settings.Look = looks.First(l => l.Checked).Palette.Name;
                 DialogResult = DialogResult.OK;
             };
             Buttons(log, save, cancel);
@@ -341,7 +347,7 @@ namespace Backshift.App
 
     internal enum CloseChoice { Cancel, Hide, Stop }
 
-    internal sealed class CloseDialog : CardDialog
+    internal sealed class CloseDialog : AppDialog
     {
         public CloseDialog(bool waits) : base("Close Backshift?")
         {
@@ -352,7 +358,7 @@ namespace Backshift.App
                 AutoSize = true,
                 MaximumSize = new Size(Theme.S(Column), 0)
             }, 6);
-            Button stop = Plain(waits ? "Close" : "Stop and close"), hide = Plain(waits ? "Hide and wait" : "Hide and keep running"), cancel = Plain("Cancel", DialogResult.Cancel);
+            AppButton stop = Plain(waits ? "Close" : "Stop and close"), hide = Primary(waits ? "Hide and wait" : "Hide and keep running"), cancel = Plain("Cancel", DialogResult.Cancel);
             stop.Click += (s, e) => Choose(CloseChoice.Stop);
             hide.Click += (s, e) => Choose(CloseChoice.Hide);
             Buttons(stop, hide, cancel);

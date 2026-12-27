@@ -22,7 +22,7 @@ It's free and open source. There's no account, no key and no tracking, and it ne
 1. Get `Backshift.exe` from the Releases page, or [build it yourself](#building). It isn't signed, so Windows may warn that it doesn't know the app.
 2. Open it and press **Allow second desktop**. Windows asks for an administrator. You only do this once.
 3. Sign out of Windows and back in. If you skip this, Windows asks for your password each time you start.
-4. Press **Add program** and choose your macro's file. Bee Swarm Simulator is already on the list. Click its card to change or remove it, or to use a private server link.
+4. Press **Add program** and choose your macro's file. Bee Swarm Simulator is already on the list. Click it in the list to change or remove it, or to use a private server link.
 5. Press **Start**.
 6. Click the picture to use the second desktop, and start your macro there the way you always do. Click outside the picture to get your mouse back.
 
@@ -45,13 +45,13 @@ Good to know:
 
 ### Let it run by itself
 
-- **Start key:** click your macro's card, choose **Edit** and pick the key that starts it, such as F1. Backshift presses it each time the macro opens. It only works if your macro listens for that key while another window is in front.
+- **Start key:** click your macro in the list, choose **Edit** and pick the key that starts it, such as F1. Backshift presses it each time the macro opens. It only works if your macro listens for that key while another window is in front.
 - **If something closes:** a program with **Open it again if it closes** comes back by itself. Turn on **Restart it when a program before it was reopened** for your macro, and it starts fresh after the game had to be reopened. Leave that off if your macro rejoins the game itself.
 - **Schedule** starts and stops everything at set times, stops after a number of hours, and can put the PC to sleep or shut it down afterwards. Keep the PC on and Backshift open.
 - **Presets** keep separate lists of programs, for example one for the night and one for while you play. The schedule can pick one.
 - **Notifications** tell you when something stops by itself. You can turn them off in Settings, where you can also change the colors.
 
-To skip a program without removing it, click its card and untick **Open it on Start**.
+To skip a program without removing it, click it in the list and untick **Open it on Start**.
 
 **Corner** shrinks the picture to a small window that stays on top. **Hide** and the minimize button both put it out of sight while it keeps running.
 
@@ -70,7 +70,7 @@ To skip a program without removing it, click its card and untick **Open it on St
 | --- | --- |
 | Windows keeps asking for a password | Sign in to Windows with your password instead of your PIN, then start Backshift. |
 | The second desktop opens but your programs don't | Press Stop, then Start. Backshift switches to another way in by itself. |
-| A card says "Never appeared" or keeps reopening | The file probably hands over to another program. Click the card, choose Edit, and enter that program's process name. |
+| A program says "Never appeared" or keeps reopening | The file probably hands over to another program. Click it in the list, choose Edit, open More options, and enter that program's process name. |
 | The macro opens but doesn't start | Check its start key under Edit, and wait a few seconds longer before pressing it. A macro that runs as administrator may ignore the key. |
 | The schedule didn't start anything | Windows may have been waiting for your password. Press Start once by hand to see if it asks. |
 | "Your second desktop is still open" | Backshift was closed while it kept running. It lists what's open in there. Press Start to go back to it, or Close it. |

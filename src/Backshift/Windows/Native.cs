@@ -8,6 +8,14 @@ namespace Backshift.Windows
     /// <summary>Every Windows function the app calls directly, in one place.</summary>
     internal static class Native
     {
+        // ---- Title bar ----
+
+        public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+        public const int DWMWA_CAPTION_COLOR = 35;
+
+        [DllImport("dwmapi.dll")]
+        public static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+
         // ---- Child sessions ----
 
         [DllImport("wtsapi32.dll", SetLastError = true)]

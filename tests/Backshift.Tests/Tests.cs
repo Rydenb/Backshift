@@ -614,9 +614,9 @@ internal static class Tests
         {
             // Repainting looks colors up by value, so no two may be the same.
             Same(p.Colors.Length, p.Colors.Distinct().Count());
-            foreach (int back in new[] { p.Case, p.CaseDark, p.CaseLight, p.Floor, p.Ribbon, p.RibbonDark }) Readable(p, p.Light, back);
-            foreach (int back in new[] { p.Case, p.Floor }) { Readable(p, p.Steel, back); Readable(p, p.RedOnCase, back); }
-            foreach (int text in new[] { p.Ink, p.InkSoft, p.Red, 0x000000 }) Readable(p, text, p.Card);
+            foreach (int back in new[] { p.Stage, p.Side, p.Raised, p.Hover })
+                foreach (int text in new[] { p.Text, p.Soft, p.Good, p.Bad }) Readable(p, text, back);
+            foreach (int back in new[] { p.Accent, p.AccentHover }) Readable(p, p.OnAccent, back);
         }
     }
 

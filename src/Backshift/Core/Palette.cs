@@ -2,18 +2,22 @@ using System.Linq;
 
 namespace Backshift.Core
 {
-    /// <summary>
-    /// The colors of one look, as RGB numbers. Cards have to stay light in all of them, because
-    /// Windows draws black checkbox text on the small windows. The tests check that and the contrast.
-    /// </summary>
+    /// <summary>The colors of one look, as RGB numbers. The tests check that all text on them is readable.</summary>
     internal sealed class Palette
     {
         public string Name;
-        public int Case, CaseDark, CaseLight, Floor, Light, Steel;
-        public int Card, CardLine, Ink, InkSoft, Red, RedOnCase, Ribbon, RibbonDark;
+        /// <summary>Surfaces, from the back to the front.</summary>
+        public int Stage, Side, Raised, Hover, Line;
+        public int Text, Soft, Good, Bad;
+        public int Accent, AccentHover, OnAccent = 0xFFFFFF;
 
-        /// <summary>In a fixed order, so one palette can be swapped for another color by color.</summary>
-        public int[] Colors => new[] { Case, CaseDark, CaseLight, Floor, Light, Steel, Card, CardLine, Ink, InkSoft, Red, RedOnCase, Ribbon, RibbonDark };
+        /// <summary>
+        /// In a fixed order, so one palette can be swapped for another color by color.
+        /// Without OnAccent, which is only used while drawing.
+        /// </summary>
+        public int[] Colors => new[] { Stage, Side, Raised, Hover, Line, Text, Soft, Good, Bad, Accent, AccentHover };
+
+        public bool IsDark => ((Side >> 8) & 0xFF) < 0x80;
 
         public static Palette Named(string name) => All.FirstOrDefault(p => p.Name == name) ?? All[0];
 
@@ -21,59 +25,51 @@ namespace Backshift.Core
         {
             new Palette
             {
-                Name = "Time clock",
-                Case = 0x2F3F3D, CaseDark = 0x243230, CaseLight = 0x4A5F5B, Floor = 0x172020, Light = 0xF3F7F5, Steel = 0xC2CFCA,
-                Card = 0xE3EBE6, CardLine = 0xB7C6BF, Ink = 0x2A2E78, InkSoft = 0x535889, Red = 0xAE2219, RedOnCase = 0xFFB5A9,
-                Ribbon = 0x5560D9, RibbonDark = 0x434DBE
-            },
-            new Palette
-            {
-                Name = "Night shift",
-                Case = 0x1B1D22, CaseDark = 0x131519, CaseLight = 0x3A3E48, Floor = 0x0B0C0F, Light = 0xF1F3F7, Steel = 0xB4BAC6,
-                Card = 0xDDE1E8, CardLine = 0xB0B7C4, Ink = 0x1F2A44, InkSoft = 0x4A5470, Red = 0xA61E22, RedOnCase = 0xFFAAA6,
-                Ribbon = 0x3568C9, RibbonDark = 0x2855AB
-            },
-            new Palette
-            {
-                Name = "Harbor",
-                Case = 0x173A52, CaseDark = 0x102C40, CaseLight = 0x34607D, Floor = 0x0A1E2D, Light = 0xF0F8FC, Steel = 0xB5D0DF,
-                Card = 0xE2EDF2, CardLine = 0xAFC6D1, Ink = 0x0F3F5C, InkSoft = 0x3E6076, Red = 0xA8281C, RedOnCase = 0xFFB9A3,
-                Ribbon = 0xB9481F, RibbonDark = 0x9A3A17
-            },
-            new Palette
-            {
-                Name = "Orchard",
-                Case = 0x2C4428, CaseDark = 0x21351E, CaseLight = 0x4C6A46, Floor = 0x152312, Light = 0xF6F9EE, Steel = 0xC6D4B9,
-                Card = 0xEEF0DF, CardLine = 0xC6CBAE, Ink = 0x2B4A1F, InkSoft = 0x53653F, Red = 0xA62A1B, RedOnCase = 0xFFBBA6,
-                Ribbon = 0xB03A48, RibbonDark = 0x932D3A
-            },
-            new Palette
-            {
-                Name = "Honey",
-                Case = 0x4A3216, CaseDark = 0x38250F, CaseLight = 0x6F4F29, Floor = 0x241708, Light = 0xFFF7E6, Steel = 0xE3CDA6,
-                Card = 0xFBEFD2, CardLine = 0xDCC698, Ink = 0x5A3508, InkSoft = 0x76562B, Red = 0xA3261A, RedOnCase = 0xFFBCA8,
-                Ribbon = 0xA85C00, RibbonDark = 0x8C4B00
-            },
-            new Palette
-            {
-                Name = "Plum",
-                Case = 0x3D2746, CaseDark = 0x2F1D37, CaseLight = 0x614469, Floor = 0x1E1124, Light = 0xFAF3FB, Steel = 0xD6C2DB,
-                Card = 0xF0E6F1, CardLine = 0xCDB9D0, Ink = 0x4C1F5C, InkSoft = 0x6D4D78, Red = 0xAB1F35, RedOnCase = 0xFFB3BC,
-                Ribbon = 0x8A3FB0, RibbonDark = 0x733294
-            },
-            new Palette
-            {
-                Name = "Brick",
-                Case = 0x552A22, CaseDark = 0x422019, CaseLight = 0x7D473C, Floor = 0x2A130E, Light = 0xFFF5F0, Steel = 0xE8C8BC,
-                Card = 0xF6E9E2, CardLine = 0xD7BDB1, Ink = 0x1F4A50, InkSoft = 0x45666A, Red = 0xB01F17, RedOnCase = 0xFFC2B0,
-                Ribbon = 0x1F7A80, RibbonDark = 0x18646A
+                Name = "Graphite",
+                Stage = 0x141416, Side = 0x1C1C1F, Raised = 0x28282C, Hover = 0x34343A, Line = 0x3D3D44,
+                Text = 0xF4F4F6, Soft = 0xA9A9B4, Good = 0x5FD08A, Bad = 0xFF8F85, Accent = 0x5B5FE0, AccentHover = 0x6A4FD8
             },
             new Palette
             {
                 Name = "Daylight",
-                Case = 0xDCE3E8, CaseDark = 0xCBD5DC, CaseLight = 0xB3C2CC, Floor = 0xEDF1F4, Light = 0x14212B, Steel = 0x3A4B58,
-                Card = 0xFAFBFC, CardLine = 0xC3CED6, Ink = 0x1D3D8F, InkSoft = 0x4B5C8A, Red = 0xB3211B, RedOnCase = 0x9C1B16,
-                Ribbon = 0x8DB4F5, RibbonDark = 0x79A4EC
+                Stage = 0xF1F1F4, Side = 0xFFFFFF, Raised = 0xF6F6F9, Hover = 0xE8E8EE, Line = 0xD2D2DB,
+                Text = 0x1B1B20, Soft = 0x5C5C69, Good = 0x11703A, Bad = 0xB3261E, Accent = 0x4F52D3, AccentHover = 0x4144B8
+            },
+            new Palette
+            {
+                Name = "Night shift",
+                Stage = 0x000000, Side = 0x0C0C0E, Raised = 0x19191C, Hover = 0x26262B, Line = 0x313137,
+                Text = 0xF2F2F4, Soft = 0xA0A0AB, Good = 0x5CCB86, Bad = 0xFF8A80, Accent = 0x2F6FDB, AccentHover = 0x2861C2
+            },
+            new Palette
+            {
+                Name = "Harbor",
+                Stage = 0x0B1B28, Side = 0x102636, Raised = 0x1A3548, Hover = 0x25455B, Line = 0x31546C,
+                Text = 0xEEF6FB, Soft = 0xA6C1D2, Good = 0x62D3A0, Bad = 0xFF9C8C, Accent = 0x12789F, AccentHover = 0x0F698B
+            },
+            new Palette
+            {
+                Name = "Orchard",
+                Stage = 0x111A12, Side = 0x18241A, Raised = 0x243426, Hover = 0x304433, Line = 0x3D5441,
+                Text = 0xF1F6EE, Soft = 0xADBFAC, Good = 0x7FD67F, Bad = 0xFF9A8B, Accent = 0x2F7F45, AccentHover = 0x286E3B
+            },
+            new Palette
+            {
+                Name = "Honey",
+                Stage = 0x1B1408, Side = 0x261C0C, Raised = 0x372A14, Hover = 0x47371D, Line = 0x594626,
+                Text = 0xFFF6E3, Soft = 0xD0BA91, Good = 0x9BD27A, Bad = 0xFF9D85, Accent = 0xF2B134, AccentHover = 0xFFC24D, OnAccent = 0x2A1D05
+            },
+            new Palette
+            {
+                Name = "Plum",
+                Stage = 0x180F1D, Side = 0x23172A, Raised = 0x33233C, Hover = 0x43304E, Line = 0x543E60,
+                Text = 0xF8F1FA, Soft = 0xC2ADCA, Good = 0x74D39B, Bad = 0xFF96A0, Accent = 0x9A45C0, AccentHover = 0x873AAA
+            },
+            new Palette
+            {
+                Name = "Brick",
+                Stage = 0x1D110E, Side = 0x291915, Raised = 0x3B2620, Hover = 0x4C332B, Line = 0x5F4238,
+                Text = 0xFDF3EF, Soft = 0xCFB3A9, Good = 0x84D08E, Bad = 0xFF9E93, Accent = 0xC2452D, AccentHover = 0xAB3B26
             }
         };
     }
