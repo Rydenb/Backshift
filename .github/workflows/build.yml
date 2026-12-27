@@ -40,4 +40,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           (Get-FileHash out/Backshift.exe -Algorithm SHA256).Hash.ToLower() + "  Backshift.exe" | Out-File out/Backshift.exe.sha256 -Encoding ascii
-          gh release create $env:GITHUB_REF_NAME out/Backshift.exe out/Backshift.exe.sha256 --generate-notes
+          # A release made on GitHub's website exists already. It only needs the files.
+          gh release view $env:GITHUB_REF_NAME *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:GITHUB_REF_NAME out/Backshift.exe out/Backshift.exe.sha256 --clobber
+          } else {
+            gh release create $env:GITHUB_REF_NAME out/Backshift.exe out/Backshift.exe.sha256 --generate-notes
+          }
