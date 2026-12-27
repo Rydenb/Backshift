@@ -59,6 +59,8 @@ namespace Backshift.Windows
         public static void Hold(Settings settings)
         {
             Release();
+            // Some couldn't be put back. A new list would forget what they were.
+            if (File.Exists(Journal)) return;
             try
             {
                 var held = new List<HeldSwitch>();
@@ -81,7 +83,7 @@ namespace Backshift.Windows
                 }
                 if (held.Count == 0) return;
                 Directory.CreateDirectory(Log.Folder);
-                File.WriteAllText(Journal, Json.Write(held));
+                WriteJournal(held);
                 foreach (HeldSwitch one in held) Write(one, one.During);
                 Log.Write("Keeping " + held.Count + " startup apps out of the second desktop");
             }
@@ -98,18 +100,81 @@ namespace Backshift.Windows
             try
             {
                 if (!File.Exists(Journal)) return;
-                foreach (HeldSwitch one in Json.Read<List<HeldSwitch>>(File.ReadAllText(Journal)) ?? new List<HeldSwitch>())
+                List<HeldSwitch> held = Json.Read<List<HeldSwitch>>(File.ReadAllText(Journal));
+                if (held == null)
                 {
-                    using (RegistryKey key = Registry.CurrentUser.OpenSubKey(one.Key))
-                        if (AsText(key?.GetValue(one.Name)) != one.During) continue;
-                    Write(one, one.Before);
+                    File.Delete(Journal + ".unreadable");
+                    File.Move(Journal, Journal + ".unreadable");
+                    Log.Write("The list of switched off startup apps can't be read. Task Manager can turn them on again, under Startup apps");
+                    return;
                 }
+                bool all = true;
+                foreach (HeldSwitch one in held)
+                {
+                    try
+                    {
+                        using (RegistryKey key = Registry.CurrentUser.OpenSubKey(one.Key))
+                            if (AsText(key?.GetValue(one.Name)) != one.During) continue;
+                        Write(one, one.Before);
+                    }
+                    catch (Exception e) when (IsExpected(e))
+                    {
+                        all = false;
+                        Log.Write("Couldn't put " + one.Name + " back yet: " + e.Message);
+                    }
+                }
+                if (!all) return;
                 File.Delete(Journal);
                 Log.Write("Startup apps are back to how they were");
             }
             catch (Exception e) when (IsExpected(e))
             {
                 Log.Write("Couldn't put the startup apps back yet: " + e.Message);
+            }
+        }
+
+        /// <summary>On the disk before any switch changes, and never half of it.</summary>
+        private static void WriteJournal(List<HeldSwitch> held)
+        {
+            string draft = Journal + ".new";
+            using (FileStream file = File.Create(draft))
+            {
+                byte[] text = System.Text.Encoding.UTF8.GetBytes(Json.Write(held));
+                file.Write(text, 0, text.Length);
+                file.Flush(true);
+            }
+            File.Move(draft, Journal);
+        }
+
+        private static List<HeldSwitch> ReadJournal()
+        {
+            try
+            {
+                if (File.Exists(Journal)) return Json.Read<List<HeldSwitch>>(File.ReadAllText(Journal)) ?? new List<HeldSwitch>();
+            }
+            catch (Exception e) when (IsExpected(e))
+            {
+                Log.Write("Couldn't read which startup apps are switched off: " + e.Message);
+            }
+            return new List<HeldSwitch>();
+        }
+
+        /// <summary>What the switch says apart from being held by this app.</summary>
+        private static string Setting(RegistryKey key, string path, string name, List<HeldSwitch> held)
+        {
+            string now = AsText(key?.GetValue(name));
+            HeldSwitch ours = held.FirstOrDefault(h => string.Equals(h.Key, path, StringComparison.OrdinalIgnoreCase) && string.Equals(h.Name, name, StringComparison.OrdinalIgnoreCase));
+            return ours != null && ours.During == now ? ours.Before : now;
+        }
+
+        /// <summary>Turned off by the person, for example in Task Manager. Windows writes an odd number first for that.</summary>
+        private static bool IsOff(RegistryKey root, string path, string name, List<HeldSwitch> held)
+        {
+            using (RegistryKey key = root.OpenSubKey(path))
+            {
+                if (!(key?.GetValue(name) is byte[])) return false;
+                string setting = Setting(key, path, name, root == Registry.CurrentUser ? held : new List<HeldSwitch>());
+                return setting != null && (Convert.FromBase64String(setting).FirstOrDefault() & 1) == 1;
             }
         }
 
@@ -128,13 +193,14 @@ namespace Backshift.Windows
         private static List<Found> Find()
         {
             var found = new List<Found>();
-            Try(() => FindIn(found, Registry.CurrentUser, Run, Approved + "Run"));
+            List<HeldSwitch> held = ReadJournal();
+            Try(() => FindIn(found, Registry.CurrentUser, Run, "Run", held));
             // Their switches are for every account on this PC, so those need an administrator.
-            Try(() => FindIn(found, Registry.LocalMachine, Run, null));
-            Try(() => FindIn(found, Registry.LocalMachine, Run32, null));
-            Try(() => FindShortcuts(found, Environment.SpecialFolder.Startup, Approved + "StartupFolder"));
-            Try(() => FindShortcuts(found, Environment.SpecialFolder.CommonStartup, null));
-            Try(() => FindStoreApps(found));
+            Try(() => FindIn(found, Registry.LocalMachine, Run, "Run", held));
+            Try(() => FindIn(found, Registry.LocalMachine, Run32, "Run32", held));
+            Try(() => FindShortcuts(found, Environment.SpecialFolder.Startup, Registry.CurrentUser, held));
+            Try(() => FindShortcuts(found, Environment.SpecialFolder.CommonStartup, Registry.LocalMachine, held));
+            Try(() => FindStoreApps(found, held));
             Try(() => FindTasks(found));
 
             string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
@@ -142,30 +208,32 @@ namespace Backshift.Windows
                 !string.Equals(f.App.Path, Application.ExecutablePath, StringComparison.OrdinalIgnoreCase)).ToList();
         }
 
-        private static void FindIn(List<Found> found, RegistryKey root, string path, string approved)
+        private static void FindIn(List<Found> found, RegistryKey root, string path, string approved, List<HeldSwitch> held)
         {
             using (RegistryKey key = root.OpenSubKey(path))
             {
                 if (key == null) return;
                 foreach (string name in key.GetValueNames().Where(n => n.Length > 0))
                 {
+                    if (IsOff(root, Approved + approved, name, held)) continue;
                     string file = Environment.ExpandEnvironmentVariables(StartupApp.FileIn(key.GetValue(name) as string));
-                    found.Add(new Found { App = new StartupApp { Name = name, Path = file }, Key = approved, Value = name });
+                    found.Add(new Found { App = new StartupApp { Name = name, Path = file }, Key = root == Registry.CurrentUser ? Approved + approved : null, Value = name });
                 }
             }
         }
 
-        private static void FindShortcuts(List<Found> found, Environment.SpecialFolder where, string approved)
+        private static void FindShortcuts(List<Found> found, Environment.SpecialFolder where, RegistryKey root, List<HeldSwitch> held)
         {
             string folder = Environment.GetFolderPath(where);
             if (folder.Length == 0 || !Directory.Exists(folder)) return;
             foreach (string file in Directory.GetFiles(folder).Where(f => !f.EndsWith("desktop.ini", StringComparison.OrdinalIgnoreCase)))
             {
+                if (IsOff(root, Approved + "StartupFolder", Path.GetFileName(file), held)) continue;
                 bool isShortcut = file.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase);
                 found.Add(new Found
                 {
                     App = new StartupApp { Name = Path.GetFileNameWithoutExtension(file), Path = isShortcut ? TargetOf(file) : file },
-                    Key = approved, Value = Path.GetFileName(file)
+                    Key = root == Registry.CurrentUser ? Approved + "StartupFolder" : null, Value = Path.GetFileName(file)
                 });
             }
         }
@@ -177,7 +245,7 @@ namespace Backshift.Windows
             return link.GetType().InvokeMember("TargetPath", BindingFlags.GetProperty, null, link, null) as string ?? "";
         }
 
-        private static void FindStoreApps(List<Found> found)
+        private static void FindStoreApps(List<Found> found, List<HeldSwitch> held)
         {
             using (RegistryKey all = Registry.CurrentUser.OpenSubKey(Packages))
             {
@@ -188,11 +256,12 @@ namespace Backshift.Windows
                     {
                         foreach (string task in one?.GetSubKeyNames() ?? new string[0])
                         {
+                            string path = Packages + "\\" + package + "\\" + task;
                             using (RegistryKey key = one.OpenSubKey(task))
-                                if (!(key?.GetValue("State") is int state) || state != StoreOn) continue;
+                                if (Setting(key, path, "State", held) != AsText(StoreOn)) continue;
                             string name = package.Split('_')[0];
                             name = name.Substring(name.LastIndexOf('.') + 1);
-                            found.Add(new Found { App = new StartupApp { Name = name, Package = package }, Key = Packages + "\\" + package + "\\" + task, Value = "State" });
+                            found.Add(new Found { App = new StartupApp { Name = name, Package = package }, Key = path, Value = "State" });
                         }
                     }
                 }

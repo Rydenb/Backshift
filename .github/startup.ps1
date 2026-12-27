@@ -1,7 +1,7 @@
 # Checks on real Windows that startup apps are switched off and back, and that they're closed without force.
 $ErrorActionPreference = 'Stop'
 $folder = Join-Path $env:RUNNER_TEMP 'startup'
-[void](New-Item -ItemType Directory -Force "$folder\Polite", "$folder\Stubborn", "$folder\Message")
+[void](New-Item -ItemType Directory -Force "$folder\Polite", "$folder\Stubborn", "$folder\Message", "$folder\Listed")
 Add-Type -OutputType WindowsApplication -OutputAssembly "$folder\Polite\app.exe" -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
 using System; using System.IO; using System.Windows.Forms;
 public class App : Form {
@@ -21,6 +21,7 @@ public class App : Form {
 }
 '@
 Copy-Item "$folder\Polite\app.exe" "$folder\Stubborn\app.exe"
+Copy-Item "$folder\Polite\app.exe" "$folder\Listed\app.exe"
 Copy-Item "$folder\Polite\app.exe" "$folder\Message\message.exe"
 $action = New-ScheduledTaskAction -Execute "$folder\Task\tool.exe"
 [void](Register-ScheduledTask -TaskName 'Laptop tool' -Action $action -Trigger (New-ScheduledTaskTrigger -AtLogOn))
@@ -30,7 +31,10 @@ $switches = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApp
 foreach ($key in $run, $switches) { if (!(Test-Path $key)) { [void](New-Item -Force $key) } }
 Set-ItemProperty $run Polite "`"$folder\Polite\app.exe`" --hidden"
 Set-ItemProperty $run Stubborn "$folder\Stubborn\app.exe"
+Set-ItemProperty $run Listed "$folder\Listed\app.exe"
 Set-ItemProperty $run Exception 'C:\Exception\app.exe'
+Set-ItemProperty $run Unwanted 'C:\Unwanted\app.exe'
+Set-ItemProperty $switches Unwanted ([byte[]](3,0,0,0,0,0,0,0,0,0,0,0)) -Type Binary
 Set-ItemProperty $switches Stubborn ([byte[]](2,0,0,0,0,0,0,0,0,0,0,0)) -Type Binary
 
 $app = [Reflection.Assembly]::LoadFrom("$PWD\out\Backshift.exe")
@@ -43,13 +47,32 @@ function Read-Switch($name) { $value = (Get-ItemProperty $switches).$name; if ($
 function Check($what, $is, $should) { if ("$is" -ne "$should") { throw "$what is '$is' and should be '$should'" }; Write-Host "ok    $what" }
 
 $settings.GetType().GetField('StartupExtras', $any).SetValue($settings, [System.Collections.Generic.List[string]]@('message'))
-$names = ($startup.GetMethod('List', $any).Invoke($null, @()) | ForEach-Object { $_.GetType().GetField('Name', $any).GetValue($_) }) -join ', '
+function Read-Names { ($startup.GetMethod('List', $any).Invoke($null, @()) | ForEach-Object { $_.GetType().GetField('Name', $any).GetValue($_) }) -join ', ' }
+$names = Read-Names
 Write-Host "Found: $names"
 Check 'Scheduled tasks are found' ($names -like '*Laptop tool*') 'True'
+Check 'One that was off already is left out' ($names -like '*Unwanted*') 'False'
 [void]$startup.GetMethod('Hold', $any).Invoke($null, @($settings))
 Check 'Switched off while opening' "$(Read-Switch Polite) $(Read-Switch Stubborn) $(Read-Switch Exception)" '3 3 none'
+Check 'The list stays the same meanwhile' (Read-Names) $names
+$journal = "$env:LOCALAPPDATA\Backshift\startup-apps.json"
+Check 'What they were is on the disk' (Test-Path $journal) 'True'
 [void]$startup.GetMethod('Release', $any).Invoke($null, @())
 Check 'Back to how it was' "$(Read-Switch Polite) $(Read-Switch Stubborn) $(Read-Switch Exception)" 'none 2 none'
+Check 'Nothing is left to put back' (Test-Path $journal) 'False'
+Set-Content $journal 'half a fi'
+[void]$startup.GetMethod('Release', $any).Invoke($null, @())
+Check 'An unreadable list is kept' "$(Test-Path $journal) $(Test-Path "$journal.unreadable")" 'False True'
+
+# The helper only talks to a link that this person opened.
+$link = $app.GetType('Backshift.Windows.Link')
+$server = $link.GetMethod('CreateServer', $any).Invoke($null, @())
+[void]$server.BeginWaitForConnection($null, $null)
+$name = $link.GetField('Name', $any).GetValue($null)
+$client = New-Object System.IO.Pipes.NamedPipeClientStream '.', $name, 'InOut', 'Asynchronous'
+$client.Connect(5000)
+Check 'The link is recognized as ours' ($link.GetMethod('IsOurs', $any).Invoke($null, @($client))) 'True'
+$client.Dispose(); $server.Dispose()
 
 function Wait-Closer($closer, $process, $now) {
   for ($i = 1; $i -le 45 -and !$process.HasExited; $i++) {
@@ -79,6 +102,11 @@ $message = Start-Process "$folder\Message\message.exe" -PassThru
 $polite = Start-Process "$folder\Polite\app.exe" -PassThru
 $stubborn = Start-Process "$folder\Stubborn\app.exe" -PassThru
 $now = [DateTime]::UtcNow
+# On the list of programs, so it stays although it opens with Windows.
+$listed = Start-Process "$folder\Listed\app.exe" -PassThru
+$entry = [Activator]::CreateInstance($app.GetType('Backshift.Core.ProgramEntry'), $true)
+$entry.GetType().GetField('Target', $any).SetValue($entry, "$folder\Listed\START.bat")
+[void]$settings.GetType().GetField('Programs', $any).GetValue($settings).Add($entry)
 $closer = [Activator]::CreateInstance($app.GetType('Backshift.Windows.StartupCloser'), $any, $null, @($settings, $now), $null)
 Wait-Closer $closer $polite $now
 Start-Sleep 2
@@ -89,5 +117,7 @@ Check 'The error message closed' $message.HasExited 'True'
 Check 'The polite app closed' $polite.HasExited 'True'
 Check 'It quit normally' (Get-Content "$folder\Polite\app.exe.txt") 'quit normally'
 Check 'The stubborn app was asked' ((Get-Content "$folder\Stubborn\app.exe.txt") -like 'refused*') 'True'
+Check 'The one beside a listed program stayed' $listed.HasExited 'False'
+$listed.Kill()
 Check 'It was never forced' $stubborn.HasExited 'False'
 $stubborn.Kill()

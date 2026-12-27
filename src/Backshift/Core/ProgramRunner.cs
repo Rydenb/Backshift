@@ -20,6 +20,9 @@ namespace Backshift.Core
         /// <summary>Throws an exception whose message can be shown to the person.</summary>
         IStartedProgram Start(ProgramEntry entry);
 
+        /// <summary>One that's open already, or null when there's none or it can't be told.</summary>
+        IStartedProgram Find(ProgramEntry entry);
+
         /// <summary>Presses a key the way a person would, for whichever program listens to it.</summary>
         void PressKey(string key);
     }
@@ -53,6 +56,7 @@ namespace Backshift.Core
         private bool _appeared;
         private bool _keyWaitsForWindow;
         private bool _reopening;
+        private bool _paused;
         private int _earlyCloses;
         private int _reopened;
 
@@ -81,7 +85,7 @@ namespace Backshift.Core
                 foreach (ProgramRunner later in runners.Skip(i + 1).Where(r => !r.Entry.IsOff))
                 {
                     when = when.AddSeconds(later.Entry.DelaySeconds);
-                    if (later.Entry.RestartAlong) later.Restart(now, when);
+                    if (later.Entry.RestartAlong && !later._paused) later.Restart(now, when);
                 }
             }
         }
@@ -98,9 +102,39 @@ namespace Backshift.Core
             Set(ProgramState.Waiting, when);
         }
 
+        /// <summary>Follows a program that was open before this runner existed. It keeps going as it is, so it gets no key.</summary>
+        public bool Adopt(DateTime now)
+        {
+            if (_closeBy != null || Status.State == ProgramState.Waiting || Status.State == ProgramState.Starting || Status.State == ProgramState.Running) return false;
+            IStartedProgram open = _starter.Find(Entry);
+            if (open == null) return false;
+            _program = open;
+            _startedAt = now;
+            _appeared = true;
+            _earlyCloses = 0;
+            _reopened = 0;
+            Set(ProgramState.Running, now);
+            return true;
+        }
+
+        /// <summary>
+        /// The person is in the program's window. It gets no key and isn't restarted until <see cref="Resume"/>,
+        /// or until it closes. Returns false when it isn't running.
+        /// </summary>
+        public bool Pause()
+        {
+            if (Status.State != ProgramState.Running || _closeBy != null) return false;
+            ForgetStartKey();
+            return _paused = true;
+        }
+
+        public void Resume() => _paused = false;
+
         private void Restart(DateTime now, DateTime when)
         {
             if (Status.State != ProgramState.Starting && Status.State != ProgramState.Running) return;
+            // Being closed for good.
+            if (_closeBy != null && _restartAt == null) return;
             Close(now);
             _restartAt = when;
             if (_closeBy == null) Finish(now);
@@ -111,6 +145,7 @@ namespace Backshift.Core
         {
             _startAt = null;
             _restartAt = null;
+            _paused = false;
             ForgetStartKey();
             if (_program == null || !_program.CanFollow || !_program.IsRunning)
             {
@@ -214,6 +249,7 @@ namespace Backshift.Core
 
         private void HandleClosed(DateTime now)
         {
+            _paused = false;
             ForgetStartKey();
             bool wasHealthy = _appeared && now - _startedAt >= Healthy;
             _earlyCloses = wasHealthy ? 0 : _earlyCloses + 1;

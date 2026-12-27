@@ -53,7 +53,7 @@ namespace Backshift.Core
             Name = Name ?? "";
             Target = Target ?? "";
             Arguments = Arguments ?? "";
-            Watch = Watch ?? "";
+            Watch = StartupApp.ProcessNameOf((Watch ?? "").Trim());
             DelaySeconds = Math.Max(0, DelaySeconds);
             StartKey = Core.StartKey.CodeOf(StartKey) == 0 ? "" : StartKey;
             StartKeyDelaySeconds = Math.Max(0, StartKeyDelaySeconds);
@@ -170,10 +170,14 @@ namespace Backshift.Core
             Look = Look ?? "";
             StartupExceptions = StartupExceptions ?? new List<string>();
             StartupExtras = StartupExtras ?? StartupApp.KnownExtras.ToList();
+            StartupExceptions.RemoveAll(string.IsNullOrWhiteSpace);
+            StartupExtras.RemoveAll(string.IsNullOrWhiteSpace);
+            // An unknown one would shut the PC down.
+            if (!Enum.IsDefined(typeof(AfterStop), AfterStop)) AfterStop = AfterStop.Nothing;
             Presets = Presets ?? new List<Preset>();
             Presets.RemoveAll(p => p == null || string.IsNullOrEmpty(p.Name));
-            if (!HasPreset(CurrentPreset)) CurrentPreset = Presets.Count == 0 ? "" : Presets[0].Name;
             Tidy();
+            FindCurrentPreset();
         }
 
         private void Tidy()

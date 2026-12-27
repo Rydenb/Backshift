@@ -52,18 +52,49 @@ namespace Backshift.Core
             }
             if (Path.Length == 0 || RunsScripts(Path)) return false;
             if (string.Equals(process, Path, StringComparison.OrdinalIgnoreCase)) return true;
-            string folder = FolderOf(Path);
-            bool isShared = folder.Count(c => c == '\\') < 2 || sharedFolders.Any(f => string.Equals(f.TrimEnd('\\'), folder, StringComparison.OrdinalIgnoreCase));
+            // One directly on the drive, such as C:\Tools, may hold anything.
+            return FolderOf(Path).Count(c => c == '\\') >= 2 && IsBeside(process, Path, sharedFolders);
+        }
+
+        /// <summary>In the same folder or deeper, when that folder belongs to a single app.</summary>
+        private static bool IsBeside(string process, string file, IEnumerable<string> sharedFolders)
+        {
+            string folder = FolderOf(file);
+            bool isShared = folder.Count(c => c == '\\') < 1 || sharedFolders.Any(f => string.Equals(f.TrimEnd('\\'), folder, StringComparison.OrdinalIgnoreCase));
             return !isShared && IsIn(process, folder);
         }
 
+        /// <summary>
+        /// Whether a running program may be what the person came for: something on the list, a helper from its folder,
+        /// the game, or a script. Those stay open even when Windows also opens them at sign-in.
+        /// </summary>
+        public static bool MustStay(string process, IReadOnlyCollection<ProgramEntry> programs, IReadOnlyCollection<string> sharedFolders)
+        {
+            string name = ProcessNameOf(process);
+            if (name.IndexOf("Roblox", StringComparison.OrdinalIgnoreCase) >= 0 || RunsScripts(process)) return true;
+            return programs.Any(p =>
+            {
+                if (string.Equals(ProcessNameOf(p.Watch.Trim()), name, StringComparison.OrdinalIgnoreCase)) return true;
+                if (p.IsLink) return OpensBrowser(p) && IsBrowser(process);
+                string file = FileOf(p);
+                return string.Equals(file, process, StringComparison.OrdinalIgnoreCase) || IsBeside(process, file, sharedFolders);
+            });
+        }
+
+        private static string FileOf(ProgramEntry program) => Environment.ExpandEnvironmentVariables(program.Target.Trim().Trim('"'));
+
+        private static bool OpensBrowser(ProgramEntry program) => program.Target.TrimStart().StartsWith("http", StringComparison.OrdinalIgnoreCase);
+
+        private static bool IsBrowser(string file) =>
+            Regex.IsMatch(file, @"(^|\\)(chrome|msedge|firefox|opera|brave|vivaldi|librewolf|zen|arc)\.exe$", RegexOptions.IgnoreCase);
+
         // A macro may run through the same one, so a running copy doesn't tell whose it is.
-        private static bool RunsScripts(string file) =>
+        public static bool RunsScripts(string file) =>
             Regex.IsMatch(file, @"(^|\\)(AutoHotkey[^\\]*|pythonw?|py|pyw|javaw?|node)\.exe$", RegexOptions.IgnoreCase);
 
         /// <summary>Whether this is one of the programs on the list, which has to open.</summary>
         public bool IsNeeded(IEnumerable<ProgramEntry> programs) =>
-            Path.Length > 0 && programs.Any(p => !p.IsLink && string.Equals(p.Target.Trim().Trim('"'), Path, StringComparison.OrdinalIgnoreCase));
+            Path.Length > 0 && programs.Any(p => p.IsLink ? OpensBrowser(p) && IsBrowser(Path) : string.Equals(FileOf(p), Path, StringComparison.OrdinalIgnoreCase));
 
         public static bool IsIn(string file, string folder) =>
             folder.Length > 0 && file.StartsWith(folder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);

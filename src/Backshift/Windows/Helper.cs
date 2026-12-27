@@ -26,7 +26,8 @@ namespace Backshift.Windows
         private readonly List<ProgramRunner> _removed = new List<ProgramRunner>();
         private volatile LinkEnd _link;
         private DateTime _nextConnect;
-        private int _appSession = -1;
+        private int _child = -1;
+        private bool _misplaced;
         private bool _preview;
         private DateTime? _endBy;
         private bool _startAll;
@@ -84,8 +85,13 @@ namespace Backshift.Windows
                     _nextConnect = DateTime.UtcNow.AddSeconds(2);
                 }
                 if (_link != null) lastContact = now;
+                if (_misplaced)
+                {
+                    Log.Write("This isn't the second desktop, so there's nothing to do here");
+                    return;
+                }
 
-                bool everMet = _appSession >= 0;
+                bool everMet = _child >= 0;
                 if (!everMet && now - started > GiveUpFindingApp)
                 {
                     Log.Write("Backshift isn't running, so there's nothing to do");
@@ -124,7 +130,14 @@ namespace Backshift.Windows
         {
             LinkEnd link = Link.Connect(300, out LinkMessage welcome);
             if (link == null) return;
-            _appSession = welcome.Session;
+            if (!welcome.Preview && welcome.Child != ChildSession.Current)
+            {
+                // 0 means the app can't see the second desktop yet, so ask again.
+                _misplaced = welcome.Child != 0 || welcome.Session == ChildSession.Current;
+                link.Dispose();
+                return;
+            }
+            _child = welcome.Child;
             _preview = welcome.Preview;
             if (!link.Send(new LinkMessage { Type = LinkMessage.Hello, Session = ChildSession.Current }))
             {
@@ -147,8 +160,12 @@ namespace Backshift.Windows
             switch (message.Type)
             {
                 case LinkMessage.Programs:
+                    bool isFirst = _runners.Count == 0;
                     ReplaceList(message.List ?? new List<ProgramEntry>(), now);
                     _startAll |= message.StartAll;
+                    // An earlier helper is gone, and what it opened still needs watching.
+                    if (isFirst && !message.StartAll) foreach (ProgramRunner runner in _runners.Where(r => !r.Entry.IsOff)) runner.Adopt(now);
+                    _closer?.Update(message.List ?? new List<ProgramEntry>());
                     // Only in the second desktop. On the person's own one these apps are theirs.
                     if (message.StartAll) CloseStartupApps(message, now);
                     break;
@@ -162,12 +179,17 @@ namespace Backshift.Windows
                     CloseStartupApps(message, now);
                     break;
                 case LinkMessage.EditOne:
-                    ProgramEntry edit = _runners.FirstOrDefault(r => r.Entry.Id == message.Id)?.Entry;
-                    if (edit != null) _macro.Open(edit.Watch.Length > 0 ? StartupApp.ProcessNameOf(edit.Watch) : Revolution.ProcessName(edit.Target), Revolution.PauseKey);
+                    ProgramRunner paused = _runners.FirstOrDefault(r => r.Entry.Id == message.Id);
+                    if (paused == null || !paused.Pause()) break;
+                    ProgramEntry edit = paused.Entry;
+                    _macro.Open(edit.Watch.Length > 0 ? StartupApp.ProcessNameOf(edit.Watch) : Revolution.ProcessName(edit.Target), Revolution.PauseKey);
                     break;
                 case LinkMessage.EditDone:
-                    ProgramEntry done = _runners.FirstOrDefault(r => r.Entry.Id == message.Id)?.Entry;
-                    if (done != null) _macro.Close(done.StartKey.Length > 0 ? done.StartKey : Revolution.DefaultStartKey);
+                    ProgramRunner resumed = _runners.FirstOrDefault(r => r.Entry.Id == message.Id);
+                    if (resumed == null) break;
+                    resumed.Resume();
+                    ProgramEntry done = resumed.Entry;
+                    _macro.Close(done.StartKey.Length > 0 ? done.StartKey : Revolution.DefaultStartKey);
                     break;
                 case LinkMessage.End:
                     End(now);
@@ -177,7 +199,8 @@ namespace Backshift.Windows
 
         private void CloseStartupApps(LinkMessage message, DateTime now)
         {
-            if (!message.BlockStartup || _preview || ChildSession.Current == _appSession) return;
+            _closer = null;
+            if (!message.BlockStartup || _preview || ChildSession.Current != _child) return;
             _closer = new StartupCloser(new Settings
             {
                 Programs = message.List ?? new List<ProgramEntry>(), BlockStartup = true,
@@ -208,6 +231,8 @@ namespace Backshift.Windows
             DateTime when = now;
             foreach (ProgramRunner runner in _runners.Where(r => !r.Entry.IsOff))
             {
+                // In a second desktop that stayed open, starting these again would make two.
+                if (runner.Status.State == ProgramState.Opened || runner.Adopt(now)) continue;
                 when = when.AddSeconds(runner.Entry.DelaySeconds);
                 runner.StartAt(when);
             }
@@ -234,7 +259,7 @@ namespace Backshift.Windows
         private void SignOut()
         {
             // The one mistake that must never happen: signing out the person's own desktop.
-            if (_preview || _appSession < 0 || ChildSession.Current == _appSession)
+            if (_preview || _child <= 0 || ChildSession.Current != _child)
             {
                 Log.Write("Helper finished without signing out");
                 return;

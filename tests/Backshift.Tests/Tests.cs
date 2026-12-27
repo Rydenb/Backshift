@@ -46,6 +46,16 @@ internal static class Tests
             RobloxLink.From("https://www.roblox.com/games/1537690962/Bee-Swarm-Simulator?privateServerLinkCode=0123_ab-Z"));
     }
 
+    public static void Share_links_open_the_private_server()
+    {
+        const string opens = "roblox://navigation/share_links?code=0123abcd&type=Server";
+        Same(opens, RobloxLink.From("https://www.roblox.com/share?code=0123abcd&type=Server"));
+        Same(opens, RobloxLink.From("https://www.roblox.com/share-links?type=Server&code=0123abcd"));
+        Same(null, RobloxLink.From("https://www.roblox.com/share?code=0123abcd&type=Profile"));
+        Same(null, RobloxLink.From("https://www.roblox.com/share?type=Server"));
+        Same(null, RobloxLink.From("https://example.com/share?code=0123abcd&type=Server"));
+    }
+
     public static void Other_text_is_not_a_roblox_link()
     {
         Same(null, RobloxLink.From(@"C:\Macros\START.bat"));
@@ -94,6 +104,33 @@ internal static class Tests
         Same(0, settings.Programs[0].DelaySeconds);
         Same(true, settings.Programs[0].Id.Length > 0);
         Same(0, Json.Read<Settings>("{}").Programs.Count);
+    }
+
+    public static void Odd_values_do_no_harm()
+    {
+        Settings settings = Json.Read<Settings>("{\"afterStop\":9,\"startupExtras\":[null,\"\",\"Tool\"],\"startupExceptions\":[null]," +
+            "\"schedule\":{\"on\":true,\"start\":5000,\"stop\":60},\"programs\":[{\"target\":\"a.bat\",\"watch\":\" macro.EXE \"}]}");
+        Same(AfterStop.Nothing, settings.AfterStop);
+        Same("Tool", string.Join(",", settings.StartupExtras));
+        Same(0, settings.StartupExceptions.Count);
+        Same(false, settings.Schedule.On);
+        Same(23 * 60, settings.Schedule.Start);
+        Same(7 * 60, settings.Schedule.Stop);
+        Same("macro", settings.Programs[0].Watch);
+        Same(AfterStop.ShutDown, Json.Read<Settings>("{\"afterStop\":2}").AfterStop);
+    }
+
+    public static void Setup_in_use_joins_the_presets_when_its_name_is_unknown()
+    {
+        Settings settings = Json.Read<Settings>("{\"preset\":\"Gone\",\"width\":1280,\"height\":720,\"programs\":[{\"target\":\"mine.exe\"}]," +
+            "\"presets\":[{\"name\":\"Night\",\"width\":1920,\"height\":1080,\"programs\":[{\"target\":\"night.exe\"}]}]}");
+        Same("Gone", settings.CurrentPreset);
+        Same("mine.exe", settings.Programs[0].Target);
+        settings.SwitchTo("Night");
+        Same("night.exe", settings.Programs[0].Target);
+        settings.SwitchTo("Gone");
+        Same("mine.exe", settings.Programs[0].Target);
+        Same(1280, settings.Width);
     }
 
     public static void Broken_json_reads_as_nothing()
@@ -540,6 +577,54 @@ internal static class Tests
         Same(Order.None, keeper.Decide(start.AddHours(9), schedule, false));
     }
 
+    public static void Repeated_hour_starts_and_stops_once()
+    {
+        // At 2:00 the clock goes back to 1:00, just after a shift from 23:00 to 1:30.
+        var schedule = new Schedule { On = true, Stop = 90 };
+        var keeper = new ShiftKeeper();
+        DateTime midnight = new DateTime(2026, 11, 1);
+        bool isOff = true;
+        int starts = 0, stops = 0;
+        for (int minute = -120; minute < 240; minute++)
+        {
+            Order order = keeper.Decide(midnight.AddMinutes(minute < 120 ? minute : minute - 60), schedule, isOff);
+            if (order == Order.Start) starts++;
+            if (order == Order.Stop) stops++;
+            if (order != Order.None) isOff = order == Order.Stop;
+        }
+        Same(1, starts);
+        Same(1, stops);
+    }
+
+    public static void Changing_the_hours_does_not_stop_a_run()
+    {
+        var schedule = new Schedule { On = true };
+        var keeper = new ShiftKeeper();
+        DateTime start = new DateTime(2026, 1, 1, 23, 0, 0);
+        Same(Order.Start, keeper.Decide(start, schedule, true));
+        schedule.Start = 12 * 60;
+        schedule.Stop = 14 * 60;
+        for (int minute = 1; minute < 12 * 60; minute++) Same(Order.None, keeper.Decide(start.AddMinutes(minute), schedule, false));
+
+        // A new end still counts.
+        schedule = new Schedule { On = true };
+        keeper = new ShiftKeeper();
+        keeper.Decide(start, schedule, true);
+        schedule.Stop = 60;
+        Same(Order.None, keeper.Decide(start.AddMinutes(119), schedule, false));
+        Same(Order.Stop, keeper.Decide(start.AddMinutes(120), schedule, false));
+    }
+
+    public static void Stopping_just_before_a_shift_does_not_skip_it()
+    {
+        var schedule = new Schedule { On = true };
+        var keeper = new ShiftKeeper();
+        DateTime start = new DateTime(2026, 1, 1, 23, 0, 0);
+        keeper.Settle(start.AddSeconds(-5), schedule);
+        Same(Order.None, keeper.Decide(start.AddSeconds(1), schedule, false));
+        Same(Order.Start, keeper.Decide(start.AddSeconds(5), schedule, true));
+    }
+
     // ---- Presets, alerts and colors ----
 
     public static void Presets_keep_their_own_setup()
@@ -721,6 +806,97 @@ internal static class Tests
         return 0.2126 * Part(16) + 0.7152 * Part(8) + 0.0722 * Part(0);
     }
 
+    public static void Programs_the_person_needs_are_never_closed()
+    {
+        var shared = new[] { @"C:\Program Files", @"C:\Users\me\Downloads" };
+        var programs = new[]
+        {
+            new ProgramEntry { Target = @"C:\Macro\START.bat", Watch = "tool.exe" },
+            new ProgramEntry { Target = @"C:\Users\me\Downloads\other.exe" }
+        };
+        bool Stays(string file, params ProgramEntry[] more) => StartupApp.MustStay(file, programs.Concat(more).ToArray(), shared);
+        Same(true, Stays(@"C:\Macro\bin\helper.exe"));
+        Same(true, Stays(@"D:\Tool.exe"));
+        Same(true, Stays(@"C:\Users\me\Downloads\Other.exe"));
+        Same(false, Stays(@"C:\Users\me\Downloads\third.exe"));
+        Same(true, Stays(@"C:\Program Files\Roblox\RobloxPlayerBeta.exe"));
+        Same(true, Stays(@"C:\Program Files\AutoHotkey\AutoHotkey64.exe"));
+        const string browser = @"C:\Program Files\Google\Chrome\Application\chrome.exe";
+        var page = new ProgramEntry { Target = "https://example.com" };
+        Same(false, Stays(browser));
+        Same(true, Stays(browser, page));
+        Same(true, new StartupApp { Path = browser }.IsNeeded(new[] { page }));
+    }
+
+    public static void Key_waits_while_the_person_is_in_the_window()
+    {
+        var fake = new FakeStarter();
+        var runner = new ProgramRunner(new ProgramEntry { Target = "a.exe", StartKey = "F1", StartKeyDelaySeconds = 10, KeepOpen = true }, fake);
+        runner.StartAt(T0);
+        for (int second = 0; second < 5; second++) runner.Tick(T0.AddSeconds(second));
+        Same(true, runner.Pause());
+        for (int second = 5; second < 60; second++) runner.Tick(T0.AddSeconds(second));
+        Same(0, fake.Keys.Count);
+        runner.Resume();
+        for (int second = 60; second < 90; second++) runner.Tick(T0.AddSeconds(second));
+        Same(0, fake.Keys.Count);
+
+        // Closed while paused: the new one starts as usual.
+        runner.Pause();
+        fake.Last.IsRunning = false;
+        for (int second = 90; second < 150; second++) runner.Tick(T0.AddSeconds(second));
+        Same(2, fake.Starts);
+        Same(1, fake.Keys.Count);
+    }
+
+    public static void Paused_macro_is_not_restarted_along()
+    {
+        FakeStarter game = new FakeStarter(), macro = new FakeStarter();
+        List<ProgramRunner> both = GameAndMacro(game, macro);
+        both[1].Pause();
+        game.Last.IsRunning = false;
+        for (int second = 300; second < 400; second++) ProgramRunner.TickAll(both, T0.AddSeconds(second));
+        Same(2, game.Starts);
+        Same(1, macro.Starts);
+    }
+
+    public static void Macro_closed_by_hand_is_not_restarted_along()
+    {
+        FakeStarter game = new FakeStarter(), macro = new FakeStarter();
+        List<ProgramRunner> both = GameAndMacro(game, macro);
+        game.Last.IsRunning = false;
+        bool closed = false;
+        for (int second = 300; second < 400; second++)
+        {
+            // Pressed right before the game is back, so it's still busy closing then.
+            if (!closed && both[0].Status.State == ProgramState.Starting)
+            {
+                both[1].Close(T0.AddSeconds(second));
+                closed = true;
+            }
+            ProgramRunner.TickAll(both, T0.AddSeconds(second));
+        }
+        Same(true, closed);
+        Same(1, macro.Starts);
+        Same(ProgramState.Off, both[1].Status.State);
+    }
+
+    public static void Program_that_is_open_already_is_followed()
+    {
+        var fake = new FakeStarter();
+        var runner = new ProgramRunner(new ProgramEntry { Target = "a.exe", StartKey = "F1", KeepOpen = true }, fake);
+        Same(false, runner.Adopt(T0));
+        var open = fake.AlreadyOpen = new FakeProgram { CanFollow = true, HasWindow = true, IsRunning = true };
+        Same(true, runner.Adopt(T0));
+        Same(false, runner.Adopt(T0));
+        for (int second = 0; second < 200; second++) runner.Tick(T0.AddSeconds(second));
+        Same(ProgramState.Running, runner.Status.State);
+        Same(0, fake.Starts + fake.Keys.Count);
+        open.IsRunning = false;
+        for (int second = 200; second < 230; second++) runner.Tick(T0.AddSeconds(second));
+        Same(1, fake.Starts);
+    }
+
     // ---- Helpers ----
 
     /// <summary>A game and a macro that restarts along with it, both running for a while.</summary>
@@ -759,6 +935,8 @@ internal static class Tests
         public readonly List<string> Keys = new List<string>();
         public FakeProgram Last;
 
+        public FakeProgram AlreadyOpen;
+        public IStartedProgram Find(ProgramEntry entry) => AlreadyOpen;
         public void PressKey(string key) => Keys.Add(key);
 
         public IStartedProgram Start(ProgramEntry entry)

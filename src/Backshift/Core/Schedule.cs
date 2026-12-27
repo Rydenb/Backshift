@@ -37,7 +37,10 @@ namespace Backshift.Core
         private void FillGaps(StreamingContext context)
         {
             Preset = Preset ?? "";
-            if (Start < 0 || Start >= MinutesInDay || Stop < 0 || Stop >= MinutesInDay) On = false;
+            if (Start >= 0 && Start < MinutesInDay && Stop >= 0 && Stop < MinutesInDay) return;
+            On = false;
+            Start = 23 * 60;
+            Stop = 7 * 60;
         }
 
         public bool StartsOn(DayOfWeek day) => (Days & (1 << (int)day)) != 0;
@@ -50,11 +53,13 @@ namespace Backshift.Core
             foreach (DateTime day in new[] { now.Date, now.Date.AddDays(-1) })
             {
                 DateTime start = day.AddMinutes(Start);
-                DateTime stop = day.AddMinutes(Stop > Start ? Stop : Stop + MinutesInDay);
-                if (StartsOn(day.DayOfWeek) && now >= start && now < stop) return start;
+                if (StartsOn(day.DayOfWeek) && now >= start && now < EndOf(start)) return start;
             }
             return null;
         }
+
+        /// <summary>When the shift that began at this moment is over.</summary>
+        public DateTime EndOf(DateTime shift) => shift.Date.AddMinutes(Stop > Start ? Stop : Stop + MinutesInDay);
 
         public DateTime? NextStart(DateTime now)
         {
@@ -78,14 +83,21 @@ namespace Backshift.Core
     {
         private const int MostTries = 4;
         private static readonly TimeSpan BetweenTries = TimeSpan.FromMinutes(5);
+        // Covers the extra hour in autumn and a clock that gets corrected. More than that is a new date.
+        private static readonly TimeSpan LongestRepeat = TimeSpan.FromHours(2);
 
         private DateTime? _shift;
+        private DateTime? _end;
+        private DateTime _latest;
         private bool _settled;
         private int _tries;
         private DateTime _nextTry;
 
         public Order Decide(DateTime now, Schedule schedule, bool isOff)
         {
+            // The clock went back. These minutes had their turn already.
+            if (now < _latest && _latest - now <= LongestRepeat) return Order.None;
+            _latest = now;
             if (!schedule.On)
             {
                 // Switched off halfway through a shift: leave what's running alone.
@@ -95,13 +107,15 @@ namespace Backshift.Core
             DateTime? shift = schedule.ShiftAt(now);
             if (shift != _shift)
             {
-                bool ended = shift == null;
+                // Gone before its end means that somebody changed the hours, which is no reason to stop what's running.
+                bool ended = shift == null && now >= _end;
                 _shift = shift;
                 _settled = false;
                 _tries = 0;
                 _nextTry = now;
                 if (ended) return isOff ? Order.None : Order.Stop;
             }
+            _end = shift == null ? (DateTime?)null : schedule.EndOf(shift.Value);
             if (shift == null || !isOff || _settled || _tries >= MostTries || now < _nextTry) return Order.None;
             _tries++;
             _nextTry = now + BetweenTries;
@@ -112,6 +126,7 @@ namespace Backshift.Core
         public void Settle(DateTime now, Schedule schedule)
         {
             _shift = schedule.ShiftAt(now);
+            _end = _shift == null ? (DateTime?)null : schedule.EndOf(_shift.Value);
             _settled = _shift != null;
         }
     }

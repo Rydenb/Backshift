@@ -34,7 +34,16 @@ namespace Backshift.Windows
             string fresh = App + ".new";
             try
             {
-                byte[] file = Get(update.Url);
+                byte[] file;
+                try
+                {
+                    file = Get(update.Url);
+                }
+                catch (Exception e) when (e is WebException || e is IOException)
+                {
+                    Log.Write("Couldn't download the update: " + e.Message);
+                    return "The download didn't work. Check your internet connection and try again.";
+                }
                 using (var sha = SHA256.Create())
                 {
                     if (BitConverter.ToString(sha.ComputeHash(file)).Replace("-", "").ToLowerInvariant() != update.Sha256)
@@ -54,11 +63,6 @@ namespace Backshift.Windows
                 }
                 Log.Write("Updated from " + Current + " to " + update.Version);
                 return null;
-            }
-            catch (WebException e)
-            {
-                Log.Write("Couldn't download the update: " + e.Message);
-                return "The download didn't work. Check your internet connection and try again.";
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {

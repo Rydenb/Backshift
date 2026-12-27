@@ -34,10 +34,40 @@ namespace Backshift.Windows
             }
 
             Log.Write("Started " + target);
-            string watch = CleanProcessName(entry.Watch);
+            string watch = StartupApp.ProcessNameOf(entry.Watch.Trim());
             if (watch.Length > 0) return new WatchedByName(watch);
             if (process == null) return new CannotFollow();
             return new WatchedByJob(process);
+        }
+
+        public IStartedProgram Find(ProgramEntry entry)
+        {
+            string name = StartupApp.ProcessNameOf(entry.Watch.Trim()), file = null;
+            if (name.Length == 0)
+            {
+                // Without a name to look for, only a program's own file says for sure which one it is.
+                file = Environment.ExpandEnvironmentVariables(entry.Target);
+                if (entry.IsLink || !file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || StartupApp.RunsScripts(file)) return null;
+                name = StartupApp.ProcessNameOf(file);
+            }
+            bool isOpen = false;
+            foreach (Process process in Process.GetProcessesByName(name))
+            {
+                using (process)
+                {
+                    try
+                    {
+                        isOpen |= process.SessionId == ChildSession.Current &&
+                            (file == null || string.Equals(process.MainModule.FileName, file, StringComparison.OrdinalIgnoreCase));
+                    }
+                    catch (Exception ex) when (ex is Win32Exception || ex is InvalidOperationException)
+                    {
+                        // Belongs to an administrator, or has just closed.
+                    }
+                }
+            }
+            if (isOpen) Log.Write(name + " is open already");
+            return isOpen ? new WatchedByName(name) : null;
         }
 
         public void PressKey(string key)
@@ -74,12 +104,6 @@ namespace Backshift.Windows
                 case 1223: return "Needs administrator rights";
                 default: return ex.Message;
             }
-        }
-
-        private static string CleanProcessName(string name)
-        {
-            name = name.Trim();
-            return name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name.Substring(0, name.Length - 4) : name;
         }
 
         private static bool ShowsWindow(Process process)

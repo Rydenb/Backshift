@@ -43,6 +43,9 @@ namespace Backshift.App
         private bool _standby;
         private bool _viewLost;
         private bool _triedRunOnce;
+        private bool _isLeftover;
+        // What it was opened with. Changes to these wait for the next start, even when the picture has to reconnect.
+        private Settings _opened;
 
         public SecondDesktop(SettingsFile file, LinkHost link, bool preview)
         {
@@ -67,6 +70,10 @@ namespace Backshift.App
         public string Detail { get; private set; }
         public bool IsProblem { get; private set; }
         public DateTime? RunningSince { get; private set; }
+
+        /// <summary>The size of the one that's open, or was last.</summary>
+        public System.Drawing.Size Size => _opened == null ? new System.Drawing.Size(_file.Settings.Width, _file.Settings.Height)
+            : new System.Drawing.Size(_opened.Width, _opened.Height);
 
         private IReadOnlyList<ProgramStatus> Statuses { get; set; } = new ProgramStatus[0];
 
@@ -115,6 +122,8 @@ namespace Backshift.App
             _reconnects = 0;
             _reconnectAt = null;
             Statuses = new ProgramStatus[0];
+            _isLeftover = false;
+            _opened = new Settings { Width = _file.Settings.Width, Height = _file.Settings.Height, Sound = _file.Settings.Sound };
             Enter(Phase.Opening, "Opening the second desktop",
                 "If Windows asks for a password, type your account password. A PIN won't work there.");
             _clearBy = null;
@@ -133,7 +142,8 @@ namespace Backshift.App
                 return;
             }
             // In one that's still open they had their turn already.
-            if (leftover == null) HoldStartupApps();
+            _isLeftover = leftover != null;
+            if (!_isLeftover) HoldStartupApps();
             Connect();
         }
 
@@ -149,6 +159,14 @@ namespace Backshift.App
             if (_releaseAt == null) return;
             _releaseAt = null;
             StartupApps.Release();
+        }
+
+        /// <summary>Left behind, it would open the helper on the person's own desktop at their next sign-in.</summary>
+        private void ForgetStartRequest()
+        {
+            if (!_triedRunOnce) return;
+            _triedRunOnce = false;
+            InsideLauncher.ForgetStartRequest();
         }
 
         /// <summary>Closes a second desktop that stayed open after the app was gone.</summary>
@@ -191,7 +209,9 @@ namespace Backshift.App
 
         private void Send(string type, bool startAll) => _link.Send(new LinkMessage
         {
-            Type = type, List = _file.Settings.Programs, StartAll = startAll, BlockStartup = _file.Settings.BlockStartup,
+            Type = type, List = _file.Settings.Programs, StartAll = startAll,
+            // In one that was open already, those that are open now were opened by hand.
+            BlockStartup = _file.Settings.BlockStartup && !(startAll && _isLeftover),
             StartupExceptions = _file.Settings.StartupExceptions, StartupExtras = _file.Settings.StartupExtras
         });
 
@@ -202,6 +222,7 @@ namespace Backshift.App
         {
             _timer.Dispose();
             ReleaseStartupApps();
+            ForgetStartRequest();
             _view?.Dispose();
             _standby = false;
             UpdateAwake();
@@ -213,7 +234,7 @@ namespace Backshift.App
             _connectedAt = DateTime.UtcNow;
             try
             {
-                _view.Open(_file.Settings);
+                _view.Open(_opened);
             }
             catch (Exception ex)
             {
@@ -289,12 +310,14 @@ namespace Backshift.App
                 Say("Reconnecting", problem);
                 return;
             }
-            if (problem == null)
-            {
-                TurnOff("The second desktop was signed out", null, false);
-                Trouble?.Invoke("The second desktop was signed out", "Your programs in it are closed.");
-            }
+            if (problem == null) SayItsGone();
             else TurnOff("Lost the second desktop", problem, true);
+        }
+
+        private void SayItsGone()
+        {
+            TurnOff("The second desktop was signed out", null, false);
+            Trouble?.Invoke("The second desktop was signed out", "Your programs in it are closed.");
         }
 
         private void Tick(DateTime now)
@@ -319,7 +342,9 @@ namespace Backshift.App
             if (_reconnectAt != null && now >= _reconnectAt && Phase != Phase.Closing)
             {
                 _reconnectAt = null;
-                Connect();
+                // Connecting now would open a new, empty one.
+                if (!_preview && ChildSession.Id == null) SayItsGone();
+                else Connect();
                 return;
             }
 
@@ -349,9 +374,10 @@ namespace Backshift.App
 
         private void CheckSignIn(DateTime now)
         {
-            // Explorer running in there is as good a sign as the control's own event.
+            // Explorer running in there is as good a sign as the control's own event. In one from before it was
+            // running all along, so then the picture has to be there as well.
             int? session = _preview ? null : ChildSession.Id;
-            if (session != null && InsideLauncher.IsReady(session.Value)) OnSignedIn();
+            if (session != null && InsideLauncher.IsReady(session.Value) && (!_isLeftover || _view.IsUp)) OnSignedIn();
             else if (Phase == Phase.Opening && now - _phaseSince > SlowSignIn && Title != StillOpening)
             {
                 const string advice = "Look for a Windows sign-in prompt. It may be behind another window.";
@@ -425,6 +451,7 @@ namespace Backshift.App
         {
             _timer.Stop();
             ReleaseStartupApps();
+            ForgetStartRequest();
             _reconnectAt = null;
             _signedInAt = null;
             RunningSince = null;

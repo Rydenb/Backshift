@@ -105,11 +105,33 @@ namespace Backshift.Windows
                 pipe.Dispose();
                 return null;
             }
+            if (!IsOurs(pipe))
+            {
+                Log.Write("Something else uses Backshift's name for its link");
+                pipe.Dispose();
+                return null;
+            }
             var end = new LinkEnd(pipe);
             welcome = end.Receive();
             if (welcome != null && welcome.Type == LinkMessage.Welcome) return end;
             end.Dispose();
             return null;
+        }
+
+        /// <summary>Any account on this PC could open a pipe with this name first and tell the helper what to start.</summary>
+        private static bool IsOurs(NamedPipeClientStream pipe)
+        {
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT) return true;
+            try
+            {
+                var owner = (SecurityIdentifier)pipe.GetAccessControl().GetOwner(typeof(SecurityIdentifier));
+                // An app that runs as administrator makes things that belong to all administrators.
+                return owner.Value == Owner || owner.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
+            {
+                return false;
+            }
         }
     }
 
@@ -168,7 +190,7 @@ namespace Backshift.Windows
         {
             using (var end = new LinkEnd(pipe))
             {
-                end.Send(new LinkMessage { Type = LinkMessage.Welcome, Session = ChildSession.Current, Preview = _preview });
+                end.Send(new LinkMessage { Type = LinkMessage.Welcome, Session = ChildSession.Current, Child = _preview ? 0 : ChildSession.Id ?? 0, Preview = _preview });
                 LinkMessage first = end.Receive();
                 if (first == null) return;
                 if (first.Type == LinkMessage.ShowWindow)
@@ -177,6 +199,11 @@ namespace Backshift.Windows
                     return;
                 }
                 if (first.Type != LinkMessage.Hello) return;
+                if (!_preview && first.Session == ChildSession.Current)
+                {
+                    Log.Write("Ignored a helper on this desktop");
+                    return;
+                }
 
                 Log.Write("Helper connected from session " + first.Session);
                 lock (_gate) _helper = end;
