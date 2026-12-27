@@ -219,7 +219,7 @@ namespace Backshift.Windows
                     foreach (object action in Each(Get(definition, "Actions")).Where(a => (int)Get(a, "Type") == runsFile))
                     {
                         string file = Environment.ExpandEnvironmentVariables((Get(action, "Path") as string ?? "").Trim().Trim('"'));
-                        found.Add(new Found { App = new StartupApp { Name = (string)Get(task, "Name"), Path = file } });
+                        found.Add(new Found { App = new StartupApp { Name = ((string)Get(task, "Name")).Split('{')[0], Path = file } });
                     }
                 }
                 foreach (object inner in Each(Call(folder, "GetFolders", 0)))
