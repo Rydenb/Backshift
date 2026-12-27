@@ -71,7 +71,7 @@ $server = $link.GetMethod('CreateServer', $any).Invoke($null, @())
 $name = $link.GetField('Name', $any).GetValue($null)
 $client = New-Object System.IO.Pipes.NamedPipeClientStream '.', $name, 'InOut', 'Asynchronous'
 $client.Connect(5000)
-Check 'The link is recognized as ours' ($link.GetMethod('IsOurs', $any).Invoke($null, @($client))) 'True'
+Check 'The link is recognized as ours' ($link.GetMethod('IsOurs', $any).Invoke($null, [object[]]@($client.PSObject.BaseObject))) 'True'
 $client.Dispose(); $server.Dispose()
 
 function Wait-Closer($closer, $process, $now) {
