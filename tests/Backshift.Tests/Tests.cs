@@ -589,6 +589,8 @@ internal static class Tests
         Settings settings = Json.Read<Settings>("{\"width\":1280,\"height\":720,\"programs\":[{\"target\":\"a.exe\"}]}");
         Same(true, settings.Alerts);
         Same(true, settings.Updates);
+        Same(true, settings.BlockStartup);
+        Same(0, settings.StartupExceptions.Count);
         Same(false, settings.Schedule.On);
         Same(0, settings.Presets.Count);
         Same(0, settings.StopAfterMinutes);
@@ -596,6 +598,45 @@ internal static class Tests
         Same(10, settings.Programs[0].StartKeyDelaySeconds);
         Same(false, settings.Programs[0].IsOff);
         Same(Schedule.EveryDay, Json.Read<Settings>("{\"schedule\":{\"on\":true}}").Schedule.Days);
+    }
+
+    // ---- Startup apps ----
+
+    public static void Startup_commands_give_their_file()
+    {
+        Same(@"C:\A b\Update.exe", StartupApp.FileIn("\"C:\\A b\\Update.exe\" --processStart Discord.exe"));
+        Same(@"C:\Program Files (x86)\Steam\steam.exe", StartupApp.FileIn(@"C:\Program Files (x86)\Steam\steam.exe -silent"));
+        Same(@"%LOCALAPPDATA%\x.exe", StartupApp.FileIn(@"%LOCALAPPDATA%\x.exe"));
+        Same("rundll32", StartupApp.FileIn("rundll32 a.dll,Start"));
+        Same("", StartupApp.FileIn(null));
+    }
+
+    public static void Startup_apps_own_what_they_start()
+    {
+        string[] shared = { @"C:\Users\me\Downloads", @"C:\Program Files\" };
+        var discord = new StartupApp { Path = @"C:\Users\me\AppData\Local\Discord\Update.exe" };
+        Same(true, discord.Owns(@"c:\users\me\appdata\local\discord\app-1.0\Discord.exe", shared));
+        Same(false, discord.Owns(@"C:\Users\me\AppData\Local\DiscordPTB\Discord.exe", shared));
+        var loose = new StartupApp { Path = @"C:\Users\me\Downloads\tool.exe" };
+        Same(true, loose.Owns(@"C:\Users\me\Downloads\TOOL.exe", shared));
+        Same(false, loose.Owns(@"C:\Users\me\Downloads\RevolutionMacro.exe", shared));
+        Same(false, new StartupApp { Path = @"C:\tool.exe" }.Owns(@"C:\Games\game.exe", shared));
+        Same(false, new StartupApp { Path = @"C:\Program Files\tool.exe" }.Owns(@"C:\Program Files\Other\app.exe", shared));
+        Same(false, new StartupApp().Owns(@"C:\Games\game.exe", shared));
+    }
+
+    public static void Store_apps_are_found_by_package()
+    {
+        var spotify = new StartupApp { Package = "SpotifyAB.SpotifyMusic_zpdnekdrzrea0" };
+        Same(true, spotify.Owns(@"C:\Program Files\WindowsApps\SpotifyAB.SpotifyMusic_1.2.3.0_x64__zpdnekdrzrea0\Spotify.exe", new string[0]));
+        Same(false, spotify.Owns(@"C:\Program Files\WindowsApps\SpotifyAB.Other_1.2.3.0_x64__zpdnekdrzrea0\Spotify.exe", new string[0]));
+    }
+
+    public static void Programs_on_the_list_are_never_kept_out()
+    {
+        var app = new StartupApp { Path = @"C:\Macro\Start.exe" };
+        Same(true, app.IsNeeded(new[] { new ProgramEntry { Target = "\"c:\\macro\\start.exe\"" } }));
+        Same(false, app.IsNeeded(new[] { new ProgramEntry { Target = "roblox://placeId=1" } }));
     }
 
     // ---- Updates ----

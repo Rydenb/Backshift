@@ -61,6 +61,8 @@ namespace Backshift.Core
         [DataMember(Name = "session", EmitDefaultValue = false)] public int Session;
         [DataMember(Name = "preview", EmitDefaultValue = false)] public bool Preview;
         [DataMember(Name = "startAll", EmitDefaultValue = false)] public bool StartAll;
+        [DataMember(Name = "blockStartup", EmitDefaultValue = false)] public bool BlockStartup;
+        [DataMember(Name = "startupExceptions", EmitDefaultValue = false)] public List<string> StartupExceptions;
         [DataMember(Name = "id", EmitDefaultValue = false)] public string Id;
         [DataMember(Name = "programs", EmitDefaultValue = false)] public List<ProgramEntry> List;
         [DataMember(Name = "status", EmitDefaultValue = false)] public List<ProgramStatus> Status;

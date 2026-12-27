@@ -26,6 +26,8 @@ namespace Backshift
             // Before looking for another copy, because that would be the version this one replaces.
             Updater.Finish(args);
             if (AnotherOneIsRunning(out bool weAreInside)) return weAreInside ? Helper.Run() : 0;
+            // Only finds something when the app was cut off while it opened a second desktop.
+            StartupApps.Release();
             return RunWindow(args.Contains("--preview"));
         }
 

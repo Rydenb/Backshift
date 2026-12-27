@@ -105,6 +105,12 @@ namespace Backshift.Core
         /// <summary>Show a Windows notification when something stops by itself.</summary>
         [DataMember(Name = "alerts")] public bool Alerts;
 
+        /// <summary>Keep apps that open with Windows out of the second desktop.</summary>
+        [DataMember(Name = "blockStartup")] public bool BlockStartup;
+
+        /// <summary>Names of the ones that may open in there anyway.</summary>
+        [DataMember(Name = "startupExceptions")] public List<string> StartupExceptions;
+
         /// <summary>Ask GitHub for a newer version now and then.</summary>
         [DataMember(Name = "updates")] public bool Updates;
 
@@ -144,6 +150,8 @@ namespace Backshift.Core
             KeepAwake = true;
             Alerts = true;
             Updates = true;
+            BlockStartup = true;
+            StartupExceptions = new List<string>();
             Schedule = new Schedule();
             Look = "";
             Presets = new List<Preset>();
@@ -155,6 +163,7 @@ namespace Backshift.Core
         {
             Schedule = Schedule ?? new Schedule();
             Look = Look ?? "";
+            StartupExceptions = StartupExceptions ?? new List<string>();
             Presets = Presets ?? new List<Preset>();
             Presets.RemoveAll(p => p == null || string.IsNullOrEmpty(p.Name));
             if (!HasPreset(CurrentPreset)) CurrentPreset = Presets.Count == 0 ? "" : Presets[0].Name;

@@ -37,6 +37,7 @@ Backshift recognizes [Revolution Macro](https://revolutionmacro.com/docs/) and f
 
 Good to know:
 
+- To change its settings, click it in the list and choose **Change Revolution's settings** while Backshift is stopped. Revolution opens on your own desktop and uses the same settings in the second one. Close it before you press Start.
 - If you changed Revolution's start key, choose the same one in Backshift.
 - Close Revolution and any leftover Roblox on your own desktop first. If you want to play there yourself, wait until the macro is in the game.
 - Install Revolution's updates before you leave it alone for the night. An update window can keep F1 from starting it.
@@ -67,7 +68,7 @@ To look right away or to turn this off, open Settings. The request contains noth
 
 - **It's still you.** Both desktops use the same Windows account, files and Roblox sign-in. This separates the mouse and keyboard. It isn't a sandbox, so only run macros you trust.
 - **Two Roblox accounts:** start the macro's account first. Then join with your other account from a web browser on your own desktop.
-- **Your startup apps open in there too.** Windows treats the second desktop as a new sign-in.
+- **Your startup apps stay out.** Windows would open them in there too, because it treats the second desktop as a new sign-in. Backshift switches them off while it opens, puts the switches back about 90 seconds later, and asks any that open anyway to quit normally. It never forces one, so none of them reports a crash. Choose which ones under Settings > Startup apps.
 - **Programs that need administrator rights** may not start in the second desktop.
 - **Press Stop before you shut down.** Otherwise Windows may say someone else is still using the PC.
 - **Whether macros are allowed is up to each game.** Backshift can't protect your account, so check the rules first.
@@ -91,6 +92,7 @@ To look right away or to turn this off, open Settings. The request contains noth
 - It turns on **child sessions**, the Windows feature behind the second desktop. This doesn't let other computers connect to yours. **Settings > Turn off second desktops** undoes it.
 - It sets `RemoteDesktop_SuppressWhenMinimized` under `HKCU\Software\Microsoft\Terminal Server Client`, so Windows keeps drawing remote desktops while they're minimized. The same button removes it.
 - It keeps its settings in `%AppData%\Backshift` and its logs in `%LocalAppData%\Backshift`.
+- While the second desktop opens, it turns off your startup apps under `HKCU\...\Explorer\StartupApproved`, the same switches as in Task Manager, and then restores them. If your PC shuts down in between, opening Backshift restores them.
 - If its usual way into the second desktop fails, it adds itself to `RunOnce` just before the next start. Windows deletes that entry when it runs it.
 
 It never sees your Windows password. Windows asks for that in its own window.

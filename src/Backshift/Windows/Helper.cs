@@ -30,6 +30,7 @@ namespace Backshift.Windows
         private bool _preview;
         private DateTime? _endBy;
         private bool _startAll;
+        private StartupCloser _closer;
         private string _lastReport = "";
         private DateTime _lastReportAt;
 
@@ -101,6 +102,7 @@ namespace Backshift.Windows
                     // Only now, so the waits between programs count from when they can really start.
                     if (_startAll) StartAll(now);
                     ProgramRunner.TickAll(_runners, now);
+                    if (_endBy == null) _closer?.Tick(now);
                 }
                 foreach (ProgramRunner runner in _removed) runner.Tick(now);
                 _removed.RemoveAll(r => !r.IsClosing);
@@ -144,6 +146,9 @@ namespace Backshift.Windows
                 case LinkMessage.Programs:
                     ReplaceList(message.List ?? new List<ProgramEntry>(), now);
                     _startAll |= message.StartAll;
+                    // Only in the second desktop. On the person's own one these apps are theirs.
+                    if (message.StartAll && message.BlockStartup && !_preview && ChildSession.Current != _appSession)
+                        _closer = new StartupCloser(new Settings { Programs = message.List, BlockStartup = true, StartupExceptions = message.StartupExceptions ?? new List<string>() }, now);
                     break;
                 case LinkMessage.StartOne:
                     _runners.FirstOrDefault(r => r.Entry.Id == message.Id)?.StartAt(now);

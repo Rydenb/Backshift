@@ -250,8 +250,13 @@ namespace Backshift.App
             else if (_file.Settings.Programs.All(p => p.IsOff))
                 _stage.ShowMessage("Every program is switched off", "Click a program on the left and choose Open it on Start.", false, null, null);
             else
+            {
+                ProgramEntry revolution = _file.Settings.Programs.FirstOrDefault(p => !p.IsOff && Revolution.IsIt(p.Target));
+                if (revolution != null) _stageSecond = () => OpenRevolution(revolution);
                 _stage.ShowMessage("Your macro works here. You keep your mouse.",
-                    "Start opens a second desktop with the programs on the left. Add your macro first if it isn't there yet.", false, null, null);
+                    "Start opens a second desktop with the programs on the left." + (revolution != null ? "" : " Add your macro first if it isn't there yet."),
+                    false, null, revolution != null ? "Change Revolution's settings" : null);
+            }
         }
 
         private static void SetText(Control control, string text)
@@ -294,7 +299,7 @@ namespace Backshift.App
         private void StartByHand()
         {
             OfferRevolutionFix();
-            if (_file.Settings.Programs.Any(p => !p.IsOff)) Start();
+            if (_file.Settings.Programs.Any(p => !p.IsOff) && CloseRevolutionHere()) Start();
         }
 
         /// <summary>Points out settings that would get in Revolution Macro's way, and offers to change them.</summary>
@@ -495,7 +500,9 @@ namespace Backshift.App
         {
             using (var dialog = new SettingsDialog(_file.Settings, _desktop.Phase == Phase.Off, _preview))
             {
-                if (dialog.ShowDialog(this) == DialogResult.OK) _file.Save();
+                dialog.ShowDialog(this);
+                // Startup apps have their own Save button, so there can be something new even after Cancel.
+                _file.Save();
                 _update = dialog.Found ?? _update;
             }
             Theme.Use(Palette.Named(_file.Settings.Look), this);
@@ -575,6 +582,7 @@ namespace Backshift.App
                 menu.Items.Add(new ToolStripSeparator());
             }
             menu.Items.Add("Edit", null, (s, e) => EditProgram(entry, false));
+            if (Revolution.IsIt(entry.Target)) menu.Items.Add("Change Revolution's settings", null, (s, e) => OpenRevolution(entry));
             var opens = new ToolStripMenuItem("Open it on Start", null, (s, e) =>
             {
                 entry.IsOff = !entry.IsOff;
@@ -592,6 +600,50 @@ namespace Backshift.App
             });
             menu.Closed += (s, e) => BeginInvoke((Action)menu.Dispose);
             menu.Show(row, new Point(0, row.Height + Theme.S(2)));
+        }
+
+        /// <summary>
+        /// Opens it on the person's own desktop, where it's easy to set up. It keeps its settings in files,
+        /// and both desktops use the same ones. How those files work isn't documented, so nothing else touches them.
+        /// </summary>
+        private void OpenRevolution(ProgramEntry entry)
+        {
+            string file = Environment.ExpandEnvironmentVariables(entry.Target);
+            string problem = null;
+            if (_desktop.Phase != Phase.Off)
+                problem = "Revolution is running in the second desktop. Click the picture and change its settings there, or press Stop first.";
+            else if (!System.IO.File.Exists(file)) problem = "There's no file at " + file + ". Click Revolution in the list, then Edit, and choose it again.";
+            else if (!ChildSession.IsOpenHere(Revolution.ProcessName(file)))
+            {
+                try
+                {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file)
+                    {
+                        UseShellExecute = true, WorkingDirectory = System.IO.Path.GetDirectoryName(file)
+                    })?.Dispose();
+                }
+                catch (System.ComponentModel.Win32Exception e)
+                {
+                    problem = "Windows couldn't open it: " + e.Message;
+                }
+            }
+            MessageBox.Show(this, problem ?? "Revolution opens on your own desktop. Change what you like, then close it. " +
+                "It uses the same settings in the second desktop, from the next Start.\n\nDon't start the macro here, or it takes over your mouse.",
+                Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        /// <summary>Two copies would overwrite each other's settings. Returns false when starting has to wait.</summary>
+        private bool CloseRevolutionHere()
+        {
+            ProgramEntry macro = _preview ? null : _file.Settings.Programs.FirstOrDefault(p => !p.IsOff && Revolution.IsIt(p.Target));
+            string name = macro == null ? null : Revolution.ProcessName(macro.Target);
+            if (name == null || !ChildSession.IsOpenHere(name)) return true;
+            DialogResult answer = MessageBox.Show(this, "Revolution is still open on your own desktop. Two copies would overwrite each other's settings.\n\nClose that one and start?",
+                Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (answer != DialogResult.Yes) return false;
+            if (ChildSession.CloseHere(name)) return true;
+            MessageBox.Show(this, "Revolution didn't close. Close it yourself, then press Start.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return false;
         }
 
         private void MoveProgram(int from, int by)

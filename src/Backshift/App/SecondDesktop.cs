@@ -23,6 +23,9 @@ namespace Backshift.App
         private static readonly TimeSpan LongestClose = TimeSpan.FromSeconds(25);
         private static readonly TimeSpan LongestClearing = TimeSpan.FromSeconds(20);
         private const int MostReconnects = 5;
+        // Windows waits a while before it opens the last startup apps.
+        private static readonly TimeSpan StartupHold = TimeSpan.FromSeconds(90);
+        private DateTime? _releaseAt;
 
         private readonly SettingsFile _file;
         private readonly LinkHost _link;
@@ -126,9 +129,26 @@ namespace Backshift.App
                 ChildSession.SignOut();
                 _clearBy = DateTime.UtcNow + LongestClearing;
                 Say("Clearing away an old second desktop", "Nothing was open in it. A new one opens right after.");
+                HoldStartupApps();
                 return;
             }
+            // In one that's still open they had their turn already.
+            if (leftover == null) HoldStartupApps();
             Connect();
+        }
+
+        private void HoldStartupApps()
+        {
+            if (_preview) return;
+            StartupApps.Hold(_file.Settings);
+            _releaseAt = DateTime.MaxValue;
+        }
+
+        private void ReleaseStartupApps()
+        {
+            if (_releaseAt == null) return;
+            _releaseAt = null;
+            StartupApps.Release();
         }
 
         /// <summary>Closes a second desktop that stayed open after the app was gone.</summary>
@@ -165,6 +185,7 @@ namespace Backshift.App
         public void Dispose()
         {
             _timer.Dispose();
+            ReleaseStartupApps();
             _view?.Dispose();
             _standby = false;
             UpdateAwake();
@@ -189,6 +210,7 @@ namespace Backshift.App
         private void OnSignedIn()
         {
             _signedInAt = DateTime.UtcNow;
+            if (_releaseAt == DateTime.MaxValue) _releaseAt = DateTime.UtcNow + StartupHold;
             _reconnects = 0;
             _view.TakesInput = false;
             if (_link.HasHelper) GetToWork();
@@ -208,7 +230,8 @@ namespace Backshift.App
         {
             // The helper skips programs that are already open, so asking again never opens two.
             bool firstTime = Phase == Phase.Opening;
-            _link.Send(new LinkMessage { Type = LinkMessage.Programs, List = _file.Settings.Programs, StartAll = firstTime });
+            _link.Send(new LinkMessage { Type = LinkMessage.Programs, List = _file.Settings.Programs, StartAll = firstTime,
+                BlockStartup = _file.Settings.BlockStartup, StartupExceptions = _file.Settings.StartupExceptions });
             if (!firstTime)
             {
                 Say(null, null);
@@ -261,6 +284,7 @@ namespace Backshift.App
 
         private void Tick(DateTime now)
         {
+            if (now >= _releaseAt) ReleaseStartupApps();
             if (_clearBy != null)
             {
                 if (ChildSession.Id == null)
@@ -385,6 +409,7 @@ namespace Backshift.App
         private void TurnOff(string title, string detail, bool isProblem)
         {
             _timer.Stop();
+            ReleaseStartupApps();
             _reconnectAt = null;
             _signedInAt = null;
             RunningSince = null;
