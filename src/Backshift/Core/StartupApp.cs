@@ -40,12 +40,16 @@ namespace Backshift.Core
                 return cut > 0 && Regex.IsMatch(process, @"\\WindowsApps\\" + Regex.Escape(Package.Substring(0, cut)) + @"_[^\\]*_" +
                     Regex.Escape(Package.Substring(cut + 1)) + @"\\", RegexOptions.IgnoreCase);
             }
-            if (Path.Length == 0) return false;
+            if (Path.Length == 0 || RunsScripts(Path)) return false;
             if (string.Equals(process, Path, StringComparison.OrdinalIgnoreCase)) return true;
             string folder = FolderOf(Path);
             bool isShared = folder.Count(c => c == '\\') < 2 || sharedFolders.Any(f => string.Equals(f.TrimEnd('\\'), folder, StringComparison.OrdinalIgnoreCase));
             return !isShared && IsIn(process, folder);
         }
+
+        // A macro may run through the same one, so a running copy doesn't tell whose it is.
+        private static bool RunsScripts(string file) =>
+            Regex.IsMatch(file, @"(^|\\)(AutoHotkey[^\\]*|pythonw?|py|pyw|javaw?|node)\.exe$", RegexOptions.IgnoreCase);
 
         /// <summary>Whether this is one of the programs on the list, which has to open.</summary>
         public bool IsNeeded(IEnumerable<ProgramEntry> programs) =>

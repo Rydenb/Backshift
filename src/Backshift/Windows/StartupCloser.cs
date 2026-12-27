@@ -24,6 +24,7 @@ namespace Backshift.Windows
 
         private readonly List<StartupApp> _apps;
         private readonly HashSet<string> _needed;
+        private readonly HashSet<string> _neededFiles;
         private readonly DateTime _end;
         private readonly Dictionary<int, int> _tries = new Dictionary<int, int>();
         private DateTime _next;
@@ -33,6 +34,8 @@ namespace Backshift.Windows
         {
             _apps = StartupApps.Unwanted(settings);
             _needed = new HashSet<string>(settings.Programs.Select(p => p.Watch).Concat(new[] { RobloxLink.PlayerProcess }).Where(n => n.Length > 0), StringComparer.OrdinalIgnoreCase);
+            _neededFiles = new HashSet<string>(settings.Programs.Where(p => !p.IsLink).Select(p => Environment.ExpandEnvironmentVariables(p.Target))
+                .Concat(new[] { System.Windows.Forms.Application.ExecutablePath }), StringComparer.OrdinalIgnoreCase);
             _end = now + Longest;
             _next = now;
         }
@@ -71,6 +74,7 @@ namespace Backshift.Windows
                         if (process.SessionId != ChildSession.Current || _needed.Contains(process.ProcessName)) continue;
                         if (DateTime.Now - process.StartTime < TimeToOpen) continue;
                         string path = process.MainModule.FileName;
+                        if (_neededFiles.Contains(path)) continue;
                         StartupApp app = _apps.FirstOrDefault(a => a.Owns(path, StartupApps.SharedFolders));
                         if (app == null) continue;
                         _tries.TryGetValue(process.Id, out int tries);

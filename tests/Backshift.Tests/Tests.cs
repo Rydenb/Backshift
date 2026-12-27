@@ -622,6 +622,8 @@ internal static class Tests
         Same(false, loose.Owns(@"C:\Users\me\Downloads\RevolutionMacro.exe", shared));
         Same(false, new StartupApp { Path = @"C:\tool.exe" }.Owns(@"C:\Games\game.exe", shared));
         Same(false, new StartupApp { Path = @"C:\Program Files\tool.exe" }.Owns(@"C:\Program Files\Other\app.exe", shared));
+        var script = new StartupApp { Path = @"C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe" };
+        Same(false, script.Owns(script.Path, shared));
         Same(false, new StartupApp().Owns(@"C:\Games\game.exe", shared));
     }
 
