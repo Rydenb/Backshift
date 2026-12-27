@@ -10,6 +10,7 @@ namespace Backshift.Core
         /// <summary>False when Windows passed the target on and left no process to follow.</summary>
         bool CanFollow { get; }
         bool IsRunning { get; }
+        bool HasWindow { get; }
         void AskToClose();
         void ForceClose();
     }
@@ -36,8 +37,11 @@ namespace Backshift.Core
         private static readonly TimeSpan TimeToClose = TimeSpan.FromSeconds(4);
         // Wait longer each time it closes early, then give up.
         private static readonly int[] ReopenAfterSeconds = { 3, 10, 30, 60, 60 };
-        // Many macros close the game and join again by themselves. Give them the first go.
-        private const int LinkReopenAfterSeconds = 20;
+        // Many macros close the game and join again by themselves, and some restart for an update.
+        // Give them the first go.
+        private const int ReopenNamedAfterSeconds = 20;
+        // The wait before the start key counts from the program's window, or from here if it never shows one.
+        private static readonly TimeSpan LongestWindowWait = TimeSpan.FromSeconds(60);
 
         private readonly IProgramStarter _starter;
         private IStartedProgram _program;
@@ -47,6 +51,7 @@ namespace Backshift.Core
         private DateTime? _pressAt;
         private DateTime _startedAt;
         private bool _appeared;
+        private bool _keyWaitsForWindow;
         private bool _reopening;
         private int _earlyCloses;
         private int _reopened;
@@ -106,7 +111,7 @@ namespace Backshift.Core
         {
             _startAt = null;
             _restartAt = null;
-            _pressAt = null;
+            ForgetStartKey();
             if (_program == null || !_program.CanFollow || !_program.IsRunning)
             {
                 Finish(now);
@@ -145,7 +150,7 @@ namespace Backshift.Core
                     _appeared = true;
                     JustReopened = _reopening;
                     _reopening = false;
-                    PlanStartKey(now);
+                    _keyWaitsForWindow = Entry.StartKey.Length > 0;
                 }
                 Set(ProgramState.Running, _startedAt);
                 PressStartKey(now);
@@ -172,7 +177,7 @@ namespace Backshift.Core
                 Set(ProgramState.Failed, now, ex.Message);
                 return;
             }
-            if (!_program.CanFollow) PlanStartKey(now);
+            if (!_program.CanFollow && Entry.StartKey.Length > 0) _pressAt = now.AddSeconds(Entry.StartKeyDelaySeconds);
             Set(_program.CanFollow ? ProgramState.Starting : ProgramState.Opened, now);
         }
 
@@ -184,14 +189,24 @@ namespace Backshift.Core
             _reopened--;
             _startedAt = now;
             _appeared = true;
+            // It's a fresh start for the program, whoever did it, so it needs its key again.
+            _keyWaitsForWindow = Entry.StartKey.Length > 0;
             Set(ProgramState.Running, now);
         }
 
-        private void PlanStartKey(DateTime now) =>
-            _pressAt = Entry.StartKey.Length == 0 ? (DateTime?)null : now.AddSeconds(Entry.StartKeyDelaySeconds);
+        private void ForgetStartKey()
+        {
+            _pressAt = null;
+            _keyWaitsForWindow = false;
+        }
 
         private void PressStartKey(DateTime now)
         {
+            if (_keyWaitsForWindow && (_program.HasWindow || now - _startedAt >= LongestWindowWait))
+            {
+                _keyWaitsForWindow = false;
+                _pressAt = now.AddSeconds(Entry.StartKeyDelaySeconds);
+            }
             if (_pressAt == null || now < _pressAt) return;
             _pressAt = null;
             _starter.PressKey(Entry.StartKey);
@@ -199,7 +214,7 @@ namespace Backshift.Core
 
         private void HandleClosed(DateTime now)
         {
-            _pressAt = null;
+            ForgetStartKey();
             bool wasHealthy = _appeared && now - _startedAt >= Healthy;
             _earlyCloses = wasHealthy ? 0 : _earlyCloses + 1;
 
@@ -216,7 +231,7 @@ namespace Backshift.Core
             _reopened++;
             _reopening = true;
             int wait = ReopenAfterSeconds[Math.Max(0, _earlyCloses - 1)];
-            _startAt = now.AddSeconds(Entry.IsLink ? Math.Max(LinkReopenAfterSeconds, wait) : wait);
+            _startAt = now.AddSeconds(Entry.IsLink || Entry.Watch.Length > 0 ? Math.Max(ReopenNamedAfterSeconds, wait) : wait);
             Set(ProgramState.Waiting, _startAt.Value);
         }
 

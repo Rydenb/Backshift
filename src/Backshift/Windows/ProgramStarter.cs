@@ -76,6 +76,18 @@ namespace Backshift.Windows
             return name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name.Substring(0, name.Length - 4) : name;
         }
 
+        private static bool ShowsWindow(Process process)
+        {
+            try
+            {
+                return process.MainWindowHandle != IntPtr.Zero;
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
+            }
+        }
+
         private static void AskToClose(Process process)
         {
             try
@@ -92,6 +104,7 @@ namespace Backshift.Windows
         {
             public bool CanFollow => false;
             public bool IsRunning => false;
+            public bool HasWindow => false;
             public void AskToClose() { }
             public void ForceClose() { }
         }
@@ -105,6 +118,17 @@ namespace Backshift.Windows
 
             public bool CanFollow => true;
             public bool IsRunning => WithEach(p => { }) > 0;
+
+            public bool HasWindow
+            {
+                get
+                {
+                    bool found = false;
+                    WithEach(p => found |= ShowsWindow(p));
+                    return found;
+                }
+            }
+
             public void AskToClose() => WithEach(ProgramStarter.AskToClose);
 
             public void ForceClose() => WithEach(p =>
@@ -159,6 +183,26 @@ namespace Backshift.Windows
             }
 
             public bool CanFollow => true;
+            public bool HasWindow
+            {
+                get
+                {
+                    foreach (int id in RunningIds())
+                    {
+                        try
+                        {
+                            using (Process process = Process.GetProcessById(id))
+                                if (ShowsWindow(process)) return true;
+                        }
+                        catch (ArgumentException)
+                        {
+                            // It closed in the meantime.
+                        }
+                    }
+                    return false;
+                }
+            }
+
             public bool IsRunning => _job == IntPtr.Zero ? !_process.HasExited : CountRunning() > 0;
 
             public void AskToClose()

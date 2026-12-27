@@ -44,6 +44,9 @@ namespace Backshift.App
         private AfterStop _afterStop = AfterStop.Nothing;
         private bool _hasNews;
         private string _leftover;
+        // Said no to these once, so they aren't brought up again until something changes.
+        private string _acceptedProblems = "";
+        private string _advice;
         private Action _stageSecond;
 
         private bool _corner, _parked, _parking, _saidWhereItWent, _controlTaken, _quitWhenOff, _askingWindows;
@@ -89,7 +92,7 @@ namespace Backshift.App
             _hide.Click += (s, e) => Park();
             _hideCorner.Click += (s, e) => Park();
             _settings.Click += (s, e) => ShowSettings();
-            _rack.Main.Click += (s, e) => Start();
+            _rack.Main.Click += (s, e) => StartByHand();
             _rack.Stop.Click += (s, e) => StopByHand();
             _rack.Add.Click += (s, e) => EditProgram(new ProgramEntry { KeepOpen = true, DelaySeconds = 20 }, true);
             _rack.CardClicked += ShowCardMenu;
@@ -158,6 +161,7 @@ namespace Backshift.App
                 : !_desktop.HasPicture ? ""
                 : _desktop.Title != null ? _desktop.Title + (_desktop.Detail == null ? "" : ". " + _desktop.Detail)
                 : _desktop.TakesInput ? "You're in the second desktop. Click outside the picture to leave it."
+                : _advice != null && time < TimeSpan.FromMinutes(3) ? _advice
                 : StopsIn(time) ?? "Click the picture to use it.");
             _header.PerformLayout();
             _hint.ForeColor = _desktop.IsProblem ? Theme.RedOnCase : Theme.Steel;
@@ -270,8 +274,44 @@ namespace Backshift.App
 
         // ---- Actions ----
 
+        private void StartByHand()
+        {
+            OfferRevolutionFix();
+            if (_file.Settings.Programs.Any(p => !p.IsOff)) Start();
+        }
+
+        /// <summary>Points out settings that would get in Revolution Macro's way, and offers to change them.</summary>
+        private void OfferRevolutionFix()
+        {
+            Settings settings = _file.Settings;
+            string problems = string.Join("\n\n", Revolution.Problems(settings));
+            if (problems.Length == 0 || problems == _acceptedProblems) return;
+            if (MessageBox.Show(this, "Revolution Macro works better with this changed:\n\n" + problems + "\n\nChange it now?", Text,
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            {
+                _acceptedProblems = problems;
+                return;
+            }
+            Revolution.Fix(settings);
+            _stage.Shape = new Size(settings.Width, settings.Height);
+            SaveList();
+        }
+
+        /// <summary>Revolution's documentation asks for no Roblox left over on the other desktop. It may also be there on purpose.</summary>
+        private string FindAdvice()
+        {
+            if (_preview) return null;
+            ProgramEntry macro = _file.Settings.Programs.FirstOrDefault(p => !p.IsOff && Revolution.IsIt(p.Target));
+            if (macro == null) return null;
+            if (ChildSession.IsOpenHere(Revolution.ProcessName(macro.Target)))
+                return "Revolution is open on your own desktop, too. Close it there, because both use the same settings.";
+            return ChildSession.IsOpenHere(RobloxLink.PlayerProcess)
+                ? "Roblox is open on your own desktop, too. If the game won't load in here, close that one." : null;
+        }
+
         private void Start()
         {
+            _advice = FindAdvice();
             _afterStop = AfterStop.Nothing;
             _stage.Shape = new Size(_file.Settings.Width, _file.Settings.Height);
             _desktop.Open();
@@ -421,7 +461,7 @@ namespace Backshift.App
         {
             if (_desktop.IsProblem)
             {
-                Start();
+                StartByHand();
                 return;
             }
             _askingWindows = true;
@@ -440,6 +480,7 @@ namespace Backshift.App
             }
             Theme.Use(Palette.Named(_file.Settings.Look), this);
             Refresh();
+            if (_desktop.Phase == Phase.Off) OfferRevolutionFix();
         }
 
         private void EditProgram(ProgramEntry entry, bool isNew)
@@ -450,6 +491,7 @@ namespace Backshift.App
             }
             if (isNew) _file.Settings.Programs.Add(entry);
             SaveList();
+            if (_desktop.Phase == Phase.Off) OfferRevolutionFix();
         }
 
         private void SaveList()
