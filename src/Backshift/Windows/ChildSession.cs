@@ -53,6 +53,26 @@ namespace Backshift.Windows
             return found;
         }
 
+        /// <summary>Asks it to close like the X in its corner would, and waits a few seconds. True when it's gone.</summary>
+        public static bool CloseHere(string processName)
+        {
+            foreach (Process process in Process.GetProcessesByName(processName))
+            {
+                using (process)
+                {
+                    try
+                    {
+                        if (process.SessionId == Current && process.CloseMainWindow()) process.WaitForExit(5000);
+                    }
+                    catch (Exception ex) when (ex is Win32Exception || ex is InvalidOperationException)
+                    {
+                        // Closed in the meantime.
+                    }
+                }
+            }
+            return !IsOpenHere(processName);
+        }
+
         /// <summary>
         /// The person's own programs in that session, by process name. Leaves out what belongs to Windows,
         /// and what this app isn't allowed to look at.

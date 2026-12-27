@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -340,7 +341,12 @@ namespace Backshift.App
 
             Caption("Windows");
             Hint("If you stop using Backshift, you can turn second desktops off again. Other apps that use them would stop working too.");
-            AppButton undo = Row(Plain("Turn off second desktops"), 8);
+            AppButton undo = Plain("Turn off second desktops"), startup = Plain("Startup apps");
+            Line(startup, undo);
+            startup.Click += (s, e) =>
+            {
+                using (var dialog = new StartupDialog(settings)) dialog.ShowDialog(this);
+            };
             undo.Enabled = isOff && !preview;
             undo.Click += (s, e) => TurnOff();
 
@@ -376,6 +382,41 @@ namespace Backshift.App
             MessageBox.Show(this, problem ?? "Second desktops are off in Windows now.", Text,
                 MessageBoxButtons.OK, problem == null ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
             if (problem == null) DialogResult = DialogResult.Cancel;
+        }
+    }
+
+    /// <summary>Which of the apps that open with Windows stay out of the second desktop.</summary>
+    internal sealed class StartupDialog : AppDialog
+    {
+        public StartupDialog(Settings settings) : base("Startup apps")
+        {
+            Toggle block = Check("Keep startup apps out of the second desktop", settings.BlockStartup, 6);
+            Hint("Windows would open these in there too. Backshift stops most of them from opening and asks the others to quit normally. " +
+                "It never forces one, so they won't think they crashed. On your own desktop nothing changes.");
+
+            List<StartupApp> apps = StartupApps.List();
+            Caption(apps.Count == 0 ? "No apps open with Windows on this PC" : "Keep out");
+            var picks = apps.Select(a => Check(a.Name, !settings.StartupExceptions.Contains(a.Name, StringComparer.OrdinalIgnoreCase), 4)).ToArray();
+            void Match()
+            {
+                foreach (Toggle pick in picks) pick.Enabled = block.Checked;
+            }
+            block.CheckedChanged += (s, e) => Match();
+            Match();
+            if (apps.Count > 0) Hint("Changes count from the next start.");
+
+            AppButton save = Primary("Save"), cancel = Plain("Cancel", DialogResult.Cancel);
+            save.Click += (s, e) =>
+            {
+                settings.BlockStartup = block.Checked;
+                // Keeps the choice for apps that aren't on the list right now.
+                settings.StartupExceptions = settings.StartupExceptions.Where(n => !apps.Any(a => string.Equals(a.Name, n, StringComparison.OrdinalIgnoreCase)))
+                    .Concat(picks.Where(p => !p.Checked).Select(p => p.Text)).ToList();
+                DialogResult = DialogResult.OK;
+            };
+            Buttons(save, cancel);
+            AcceptButton = save;
+            CancelButton = cancel;
         }
     }
 

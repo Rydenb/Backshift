@@ -23,6 +23,10 @@ jobs:
         run: dotnet build src/Backshift -c Release -o out
       - name: Open it
         run: .github/open.ps1
+      # Windows PowerShell, because it runs on the same .NET Framework as the app.
+      - name: Startup apps
+        shell: powershell
+        run: .github/startup.ps1
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')

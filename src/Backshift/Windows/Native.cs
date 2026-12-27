@@ -16,6 +16,30 @@ namespace Backshift.Windows
         [DllImport("dwmapi.dll")]
         public static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 
+        // ---- Closing apps the way Windows does before an update ----
+
+        public const int CCH_RM_SESSION_KEY = 32;
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct RM_UNIQUE_PROCESS
+        {
+            public int dwProcessId;
+            public System.Runtime.InteropServices.ComTypes.FILETIME ProcessStartTime;
+        }
+
+        [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
+        public static extern int RmStartSession(out uint session, int flags, StringBuilder key);
+
+        [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
+        public static extern int RmRegisterResources(uint session, uint fileCount, string[] files, uint processCount,
+            [In] RM_UNIQUE_PROCESS[] processes, uint serviceCount, string[] services);
+
+        [DllImport("rstrtmgr.dll")]
+        public static extern int RmShutdown(uint session, uint flags, IntPtr progress);
+
+        [DllImport("rstrtmgr.dll")]
+        public static extern int RmEndSession(uint session);
+
         // ---- Child sessions ----
 
         [DllImport("wtsapi32.dll", SetLastError = true)]
