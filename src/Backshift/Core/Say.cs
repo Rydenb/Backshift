@@ -38,7 +38,7 @@ namespace Backshift.Core
                     string wait = Duration(at - utcNow);
                     return status.Reopened > 0 ? "Closed, reopens in " + wait : "Starts in " + wait;
                 case ProgramState.Starting: return "Starting";
-                case ProgramState.Running: return "In at " + clock;
+                case ProgramState.Running: return "Running since " + clock;
                 case ProgramState.Opened: return "Opened at " + clock;
                 case ProgramState.Closed: return status.Note ?? "Closed at " + clock;
                 case ProgramState.Failed: return status.Note ?? "Couldn't start";

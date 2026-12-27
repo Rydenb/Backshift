@@ -21,21 +21,18 @@ namespace Backshift.App
         private readonly LinkHost _link;
         private readonly SecondDesktop _desktop;
 
-        private readonly Panel _header = new Panel { Dock = DockStyle.Top, BackColor = Theme.Case };
-        private readonly Label _state = new Label { AutoSize = true, ForeColor = Theme.Light, Font = Theme.Stamp(13) };
-        private readonly Label _hint = new Label { AutoEllipsis = true, ForeColor = Theme.Steel, Font = Theme.Text(9.75f) };
-        private readonly ClockButton _presets = new ClockButton("Presets", ButtonLook.Quiet);
-        private readonly ClockButton _schedule = new ClockButton("Schedule", ButtonLook.Quiet);
-        private readonly ClockButton _toCorner = new ClockButton("Corner", ButtonLook.Quiet);
-        private readonly ClockButton _hide = new ClockButton("Hide", ButtonLook.Quiet);
-        private readonly ClockButton _settings = new ClockButton("Settings", ButtonLook.Quiet);
+        private readonly Panel _header = new Panel { Dock = DockStyle.Top, BackColor = Theme.Stage };
+        private readonly Label _state = new Label { AutoSize = true, ForeColor = Theme.Ink, Font = Theme.Strong(11.25f) };
+        private readonly Label _hint = new Label { AutoEllipsis = true, ForeColor = Theme.Soft, Font = Theme.Text(9.75f) };
+        private readonly AppButton _toCorner = new AppButton("Corner", ButtonLook.Quiet, Glyph.Corner);
+        private readonly AppButton _hide = new AppButton("Hide", ButtonLook.Quiet, Glyph.Hide);
         private readonly Stage _stage = new Stage { Dock = DockStyle.Fill };
-        private readonly Rack _rack = new Rack { Dock = DockStyle.Bottom };
+        private readonly Sidebar _side = new Sidebar { Dock = DockStyle.Left };
 
-        private readonly Panel _strip = new Panel { Dock = DockStyle.Bottom, BackColor = Theme.Case, Visible = false };
-        private readonly Label _counter = new Label { AutoSize = true, ForeColor = Theme.Light, Font = Theme.Stamp(11) };
-        private readonly ClockButton _openFull = new ClockButton("Open", ButtonLook.Quiet);
-        private readonly ClockButton _hideCorner = new ClockButton("Hide", ButtonLook.Quiet);
+        private readonly Panel _strip = new Panel { Dock = DockStyle.Bottom, BackColor = Theme.Side, Visible = false };
+        private readonly Label _counter = new Label { AutoSize = true, ForeColor = Theme.Ink, Font = Theme.Strong(10.5f) };
+        private readonly AppButton _openFull = new AppButton("Open", ButtonLook.Quiet, Glyph.Open);
+        private readonly AppButton _hideCorner = new AppButton("Hide", ButtonLook.Quiet, Glyph.Hide);
 
         private readonly NotifyIcon _tray = new NotifyIcon();
         private readonly Timer _focusCheck = new Timer { Interval = 200 };
@@ -62,21 +59,23 @@ namespace Backshift.App
 
             Text = preview ? "Backshift (preview, no second desktop)" : "Backshift";
             Icon = new Icon(typeof(MainForm).Assembly.GetManifestResourceStream("Backshift.ico"));
-            BackColor = Theme.Case;
+            BackColor = Theme.Stage;
             Font = Theme.Text(9.75f);
             AutoScaleMode = AutoScaleMode.None;
-            ClientSize = new Size(Theme.S(1120), Theme.S(48 + 630 + 8 + 108));
-            MinimumSize = new Size(Theme.S(720), Theme.S(480));
+            ClientSize = new Size(Theme.S(284 + 960 + 32), Theme.S(52 + 540 + 20));
+            MinimumSize = new Size(Theme.S(780), Theme.S(500));
             StartPosition = FormStartPosition.CenterScreen;
             KeyPreview = true;
 
-            _header.Height = Theme.S(48);
-            _header.Controls.AddRange(new Control[] { _state, _hint, _presets, _schedule, _toCorner, _hide, _settings });
+            _header.Height = Theme.S(52);
+            _header.Controls.AddRange(new Control[] { _state, _hint, _toCorner, _hide });
+            _header.Paint += (s, e) => Theme.Dot(e.Graphics, StateColor, Theme.S(21), _header.Height / 2f, Theme.S(4));
             _header.Layout += (s, e) => LayoutHeader();
-            _strip.Height = Theme.S(34);
+            _strip.Height = Theme.S(38);
             _strip.Controls.AddRange(new Control[] { _counter, _openFull, _hideCorner });
             _strip.Layout += (s, e) => LayoutStrip();
-            Controls.AddRange(new Control[] { _stage, _strip, _rack, _header });
+            _strip.Paint += (s, e) => Theme.Dot(e.Graphics, StateColor, Theme.S(16), _strip.Height / 2f, Theme.S(4));
+            Controls.AddRange(new Control[] { _stage, _strip, _header, _side });
 
             // The window's own context exists from here on, so other threads can hand work to it.
             _link = new LinkHost(SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext(), preview);
@@ -85,41 +84,44 @@ namespace Backshift.App
             _desktop.Changed += Refresh;
             _desktop.Trouble += Notify;
 
-            _presets.Click += (s, e) => ShowPresetMenu();
-            _schedule.Click += (s, e) => ShowSchedule();
+            _side.Presets.Click += (s, e) => ShowPresetMenu();
+            _side.Schedule.Click += (s, e) => ShowSchedule();
             _toCorner.Click += (s, e) => GoToCorner();
             _openFull.Click += (s, e) => LeaveCorner();
             _hide.Click += (s, e) => Park();
             _hideCorner.Click += (s, e) => Park();
-            _settings.Click += (s, e) => ShowSettings();
-            _rack.Main.Click += (s, e) => StartByHand();
-            _rack.Stop.Click += (s, e) => StopByHand();
-            _rack.Add.Click += (s, e) => EditProgram(new ProgramEntry { KeepOpen = true, DelaySeconds = 20 }, true);
-            _rack.CardClicked += ShowCardMenu;
+            _side.Settings.Click += (s, e) => ShowSettings();
+            _side.Main.Click += (s, e) => StartByHand();
+            _side.Stop.Click += (s, e) => StopByHand();
+            _side.Add.Click += (s, e) => EditProgram(new ProgramEntry { KeepOpen = true, DelaySeconds = 20 }, true);
+            _side.RowClicked += ShowProgramMenu;
             _stage.Action.Click += (s, e) => StageAction();
             _stage.Second.Click += (s, e) => _stageSecond?.Invoke();
             _stage.MouseDown += OnStageMouseDown;
             _stage.MouseDoubleClick += (s, e) => { if (_corner) LeaveCorner(); };
-            foreach (Control outside in new Control[] { _header, _state, _hint, _rack })
+            foreach (Control outside in new Control[] { _header, _state, _hint, _side, _side.List })
                 outside.MouseDown += (s, e) => ReleaseControl();
             Deactivate += (s, e) => ReleaseControl();
             _focusCheck.Tick += (s, e) => CheckFocus();
             _timeCheck.Tick += (s, e) => CheckTimes();
 
             SetUpTray();
-            _rack.Fill(_file.Settings.Programs);
+            _side.Fill(_file.Settings.Programs);
             _stage.Shape = new Size(_file.Settings.Width, _file.Settings.Height);
         }
 
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
+            Theme.PaintTitleBar(this);
+            Rectangle area = Screen.FromControl(this).WorkingArea;
+            if (Width > area.Width || Height > area.Height) Bounds = Rectangle.Intersect(area, Bounds);
             _desktop.Attach(_preview ? (IDesktopView)new PreviewView(_stage.Picture) : new RemoteDesktopView(_stage.Picture));
             _link.Listen();
             FindLeftover();
             Refresh();
             _timeCheck.Start();
-            (_rack.Main.Enabled ? _rack.Main : _stage.Action).Select();
+            (_side.Main.Enabled ? _side.Main : _stage.Action).Select();
         }
 
         // ---- What the window shows ----
@@ -139,23 +141,25 @@ namespace Backshift.App
                 FindLeftover();
             }
 
-            _rack.Main.Enabled = canStart && _file.Settings.Programs.Any(p => !p.IsOff);
-            _rack.Stop.Enabled = on;
-            _rack.Main.Visible = phase == Phase.Off;
-            _rack.Stop.Visible = phase != Phase.Off;
+            _side.Main.Enabled = canStart && _file.Settings.Programs.Any(p => !p.IsOff);
+            _side.Stop.Enabled = on;
+            _side.Main.Visible = phase == Phase.Off;
+            _side.Stop.Visible = phase != Phase.Off;
             if (phase != _shownPhase && ContainsFocus && (phase == Phase.Off || phase == Phase.Opening))
             {
                 // The two buttons share a place, so the keyboard focus moves along when they swap.
-                (phase == Phase.Off ? _rack.Main : _rack.Stop).Select();
+                (phase == Phase.Off ? _side.Main : _side.Stop).Select();
             }
             _shownPhase = phase;
-            _rack.Show(_desktop.StatusOf);
-            _toCorner.Enabled = _hide.Enabled = phase == Phase.Running;
+            _side.Show(_desktop.StatusOf);
+            _toCorner.Visible = _hide.Visible = phase == Phase.Running;
 
             TimeSpan time = _desktop.RunningSince == null ? TimeSpan.Zero : DateTime.UtcNow - _desktop.RunningSince.Value;
-            SetText(_state, phase == Phase.Off ? "Off" : phase == Phase.Opening ? "Opening" : phase == Phase.Closing ? "Closing"
+            SetText(_state, phase == Phase.Off ? (canStart ? "Ready" : "Not set up yet") : phase == Phase.Opening ? "Opening" : phase == Phase.Closing ? "Closing"
                 : "Running for " + Say.Duration(time));
-            SetText(_presets, _file.Settings.Presets.Count == 0 ? "Presets" : "Preset: " + _file.Settings.CurrentPreset);
+            SetText(_side.Presets, _file.Settings.Presets.Count == 0 ? "Presets" : _file.Settings.CurrentPreset);
+            _side.Presets.AccessibleName = "Presets" + (_file.Settings.Presets.Count == 0 ? "" : ", current: " + _file.Settings.CurrentPreset);
+            _side.PerformLayout();
             SetText(_counter, Say.Counter(time));
             SetText(_hint, phase == Phase.Off ? NextStart()
                 : !_desktop.HasPicture ? ""
@@ -164,7 +168,8 @@ namespace Backshift.App
                 : _advice != null && time < TimeSpan.FromMinutes(3) ? _advice
                 : StopsIn(time) ?? "Click the picture to use it.");
             _header.PerformLayout();
-            _hint.ForeColor = _desktop.IsProblem ? Theme.RedOnCase : Theme.Steel;
+            _header.Invalidate();
+            _hint.ForeColor = _desktop.IsProblem ? Theme.Bad : Theme.Soft;
             _tray.Text = phase == Phase.Running ? "Backshift, running for " + Say.Duration(time) : "Backshift";
             _tray.Visible = StaysUp || _parked || _hasNews;
 
@@ -178,6 +183,9 @@ namespace Backshift.App
                 else if (turnedOff && _afterStop != AfterStop.Nothing) BeginInvoke((Action)RestPc);
             }
         }
+
+        private Color StateColor => _desktop.IsProblem ? Theme.Bad : _desktop.Phase == Phase.Running ? Theme.Good
+            : _desktop.Phase == Phase.Off ? Theme.Soft : Theme.Accent;
 
         /// <summary>True while minimizing would get in the way of something that's running or about to.</summary>
         private bool StaysUp => _desktop.Phase != Phase.Off || _file.Settings.Schedule.On;
@@ -230,10 +238,10 @@ namespace Backshift.App
             else if (_file.Settings.Programs.Count == 0)
                 _stage.ShowMessage("Add your macro to begin", "It opens in a second desktop with its own mouse and keyboard, so you keep yours.", false, null, null);
             else if (_file.Settings.Programs.All(p => p.IsOff))
-                _stage.ShowMessage("Every program is switched off", "Click a card below and choose Open it on Start.", false, null, null);
+                _stage.ShowMessage("Every program is switched off", "Click a program on the left and choose Open it on Start.", false, null, null);
             else
                 _stage.ShowMessage("Your macro works here. You keep your mouse.",
-                    "Start opens a second desktop with the programs below. Add your macro first if it isn't there yet.", false, null, null);
+                    "Start opens a second desktop with the programs on the left. Add your macro first if it isn't there yet.", false, null, null);
         }
 
         private static void SetText(Control control, string text)
@@ -243,14 +251,13 @@ namespace Backshift.App
 
         private void LayoutHeader()
         {
-            int middle = _header.Height / 2, x = Theme.S(20);
+            int middle = _header.Height / 2, x = Theme.S(32);
             _state.Location = new Point(x, middle - _state.Height / 2);
             int hintLeft = x + _state.Width + Theme.S(12);
             x = _header.Width - Theme.S(12);
-            foreach (ClockButton button in new[] { _settings, _hide, _toCorner, _schedule, _presets })
+            foreach (AppButton button in new[] { _hide, _toCorner })
             {
-                int width = TextRenderer.MeasureText(button.Text, button.Font).Width + Theme.S(24);
-                button.Size = new Size(Math.Min(width, Theme.S(190)), Theme.S(32));
+                button.Size = new Size(button.FittingWidth, Theme.S(32));
                 x -= button.Width;
                 button.Location = new Point(x, middle - button.Height / 2);
                 x -= Theme.S(2);
@@ -262,11 +269,11 @@ namespace Backshift.App
         private void LayoutStrip()
         {
             int middle = _strip.Height / 2;
-            _counter.Location = new Point(Theme.S(10), middle - _counter.Height / 2);
+            _counter.Location = new Point(Theme.S(25), middle - _counter.Height / 2);
             int x = _strip.Width - Theme.S(6);
-            foreach (ClockButton button in new[] { _hideCorner, _openFull })
+            foreach (AppButton button in new[] { _hideCorner, _openFull })
             {
-                button.Size = new Size(TextRenderer.MeasureText(button.Text, button.Font).Width + Theme.S(16), Theme.S(26));
+                button.Size = new Size(button.FittingWidth, Theme.S(28));
                 x -= button.Width;
                 button.Location = new Point(x, middle - button.Height / 2);
             }
@@ -401,7 +408,7 @@ namespace Backshift.App
         {
             Settings settings = _file.Settings;
             bool isOff = _desktop.Phase == Phase.Off;
-            var menu = new ContextMenuStrip();
+            var menu = new AppMenu();
             foreach (Preset preset in settings.Presets)
             {
                 string name = preset.Name;
@@ -419,7 +426,7 @@ namespace Backshift.App
                 menu.Items.Add("Delete this one", null, (s, e) => DeletePreset()).Enabled = isOff && settings.Presets.Count > 1;
             }
             menu.Closed += (s, e) => BeginInvoke((Action)menu.Dispose);
-            menu.Show(_presets, new Point(0, _presets.Height));
+            menu.Show(_side.Presets, new Point(0, _side.Presets.Height));
         }
 
         private void SwitchPreset(string name)
@@ -497,20 +504,20 @@ namespace Backshift.App
         private void SaveList()
         {
             _file.Save();
-            _rack.Fill(_file.Settings.Programs);
+            _side.Fill(_file.Settings.Programs);
             _desktop.ListChanged();
             Refresh();
         }
 
-        private void ShowCardMenu(ProgramCard card)
+        private void ShowProgramMenu(ProgramRow row)
         {
-            ProgramEntry entry = card.Entry;
+            ProgramEntry entry = row.Entry;
             var list = _file.Settings.Programs;
             int place = list.IndexOf(entry);
-            var menu = new ContextMenuStrip();
+            var menu = new AppMenu();
             if (_desktop.Phase == Phase.Running)
             {
-                if (card.IsUp) menu.Items.Add("Close it", null, (s, e) => _desktop.CloseProgram(entry.Id));
+                if (row.IsUp) menu.Items.Add("Close it", null, (s, e) => _desktop.CloseProgram(entry.Id));
                 else menu.Items.Add("Start it now", null, (s, e) => _desktop.StartProgram(entry.Id));
                 menu.Items.Add(new ToolStripSeparator());
             }
@@ -531,7 +538,7 @@ namespace Backshift.App
                 SaveList();
             });
             menu.Closed += (s, e) => BeginInvoke((Action)menu.Dispose);
-            menu.Show(card, new Point(0, 0), ToolStripDropDownDirection.AboveRight);
+            menu.Show(row, new Point(0, row.Height + Theme.S(2)));
         }
 
         private void MoveProgram(int from, int by)
@@ -576,7 +583,7 @@ namespace Backshift.App
             _focusCheck.Stop();
             _desktop.TakesInput = false;
             _stage.Controlling = false;
-            if (ContainsFocus) _rack.Stop.Select();
+            if (ContainsFocus) _side.Stop.Select();
             Refresh();
         }
 
@@ -598,7 +605,7 @@ namespace Backshift.App
             _corner = true;
 
             MinimumSize = Size.Empty;
-            _header.Visible = _rack.Visible = false;
+            _header.Visible = _side.Visible = false;
             _strip.Visible = true;
             _stage.IsBare = true;
             FormBorderStyle = FormBorderStyle.None;
@@ -616,10 +623,10 @@ namespace Backshift.App
             TopMost = false;
             FormBorderStyle = FormBorderStyle.Sizable;
             _strip.Visible = false;
-            _header.Visible = _rack.Visible = true;
+            _header.Visible = _side.Visible = true;
             _stage.IsBare = false;
             Bounds = _fullBounds;
-            MinimumSize = new Size(Theme.S(720), Theme.S(480));
+            MinimumSize = new Size(Theme.S(780), Theme.S(500));
             if (_fullMaximized) WindowState = FormWindowState.Maximized;
             _stage.PerformLayout();
         }
@@ -714,7 +721,7 @@ namespace Backshift.App
         private void SetUpTray()
         {
             _tray.Icon = new Icon(Icon, SystemInformation.SmallIconSize);
-            var menu = new ContextMenuStrip();
+            var menu = new AppMenu();
             menu.Items.Add("Show Backshift", null, (s, e) => BringBack());
             menu.Items.Add("Stop second desktop", null, (s, e) => StopByHand());
             menu.Items.Add(new ToolStripSeparator());
