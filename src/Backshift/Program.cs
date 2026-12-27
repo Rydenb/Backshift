@@ -41,7 +41,7 @@ namespace Backshift
             using (LinkEnd app = Link.Connect(300, out LinkMessage welcome))
             {
                 if (app == null) return false;
-                weAreInside = welcome.Session != ChildSession.Current;
+                weAreInside = welcome.Child == ChildSession.Current;
                 if (!weAreInside) app.Send(new LinkMessage { Type = LinkMessage.ShowWindow });
                 return true;
             }
@@ -49,6 +49,8 @@ namespace Backshift
 
         private static int RunWindow(bool preview)
         {
+            // Switches that were turned off for the second desktop shouldn't stay that way.
+            if (!preview) AppDomain.CurrentDomain.UnhandledException += (s, e) => StartupApps.Release();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);

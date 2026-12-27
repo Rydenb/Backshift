@@ -30,6 +30,9 @@ namespace Backshift.Windows
 
         /// <summary>Connected, or busy connecting.</summary>
         bool IsConnected { get; }
+
+        /// <summary>Connected, and not busy with it anymore.</summary>
+        bool IsUp { get; }
     }
 
     // ---- What the app needs from Windows' Remote Desktop control (mstscax.dll) ----
@@ -151,12 +154,15 @@ namespace Backshift.Windows
         }
 
         public bool IsConnected => HasConnection(_control);
+        public bool IsUp => ConnectionOf(_control) == 1;
 
-        private static bool HasConnection(RemoteDesktopControl control)
+        private static bool HasConnection(RemoteDesktopControl control) => ConnectionOf(control) != 0;
+
+        /// <summary>0 is not connected, 1 connected, 2 connecting.</summary>
+        private static int ConnectionOf(RemoteDesktopControl control)
         {
             object client = control?.GetOcx();
-            // 0 is not connected, 1 connected, 2 connecting.
-            return client != null && Convert.ToInt32(Get(client, "Connected")) != 0;
+            return client == null ? 0 : Convert.ToInt32(Get(client, "Connected"));
         }
 
         public void Open(Settings settings)
@@ -347,6 +353,7 @@ namespace Backshift.Windows
 
         public bool HasFocus => _takesInput && Form.ActiveForm != null;
         public bool IsConnected => _undo.Count > 0;
+        public bool IsUp => IsConnected;
 
         public void Open(Settings settings)
         {

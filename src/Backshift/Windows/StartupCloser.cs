@@ -24,8 +24,7 @@ namespace Backshift.Windows
         private const int MostTries = 3;
 
         private readonly List<StartupApp> _apps;
-        private readonly HashSet<string> _needed;
-        private readonly HashSet<string> _neededFiles;
+        private volatile List<ProgramEntry> _programs;
         private readonly DateTime _end;
         private readonly Dictionary<int, int> _tries = new Dictionary<int, int>();
         private DateTime _next;
@@ -34,12 +33,13 @@ namespace Backshift.Windows
         public StartupCloser(Settings settings, DateTime now)
         {
             _apps = StartupApps.Unwanted(settings);
-            _needed = new HashSet<string>(settings.Programs.Select(p => p.Watch).Concat(new[] { RobloxLink.PlayerProcess }).Where(n => n.Length > 0), StringComparer.OrdinalIgnoreCase);
-            _neededFiles = new HashSet<string>(settings.Programs.Where(p => !p.IsLink).Select(p => Environment.ExpandEnvironmentVariables(p.Target))
-                .Concat(new[] { System.Windows.Forms.Application.ExecutablePath }), StringComparer.OrdinalIgnoreCase);
+            _programs = settings.Programs;
             _end = now + Longest;
             _next = now;
         }
+
+        /// <summary>For a list that changed while this is busy. What's on it now stays open.</summary>
+        public void Update(List<ProgramEntry> programs) => _programs = programs;
 
         public void Tick(DateTime now)
         {
@@ -65,6 +65,7 @@ namespace Backshift.Windows
 
         private void CloseAll()
         {
+            List<ProgramEntry> programs = _programs;
             var open = new List<KeyValuePair<StartupApp, Native.RM_UNIQUE_PROCESS>>();
             foreach (Process process in Process.GetProcesses())
             {
@@ -72,10 +73,11 @@ namespace Backshift.Windows
                 {
                     try
                     {
-                        if (process.SessionId != ChildSession.Current || _needed.Contains(process.ProcessName)) continue;
+                        if (process.SessionId != ChildSession.Current) continue;
                         if (DateTime.Now - process.StartTime < TimeToOpen) continue;
                         string path = process.MainModule.FileName;
-                        if (_neededFiles.Contains(path)) continue;
+                        if (string.Equals(path, System.Windows.Forms.Application.ExecutablePath, StringComparison.OrdinalIgnoreCase) ||
+                            StartupApp.MustStay(path, programs, StartupApps.SharedFolders)) continue;
                         StartupApp app = _apps.FirstOrDefault(a => a.Owns(path, StartupApps.SharedFolders));
                         if (app == null) continue;
                         _tries.TryGetValue(process.Id, out int tries);

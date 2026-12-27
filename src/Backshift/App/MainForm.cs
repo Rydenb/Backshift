@@ -28,6 +28,10 @@ namespace Backshift.App
         private readonly AppButton _hide = new AppButton("Hide", ButtonLook.Quiet, Glyph.Hide);
         private readonly AppButton _edit = new AppButton("Revolution settings", ButtonLook.Quiet, Glyph.Sliders);
         private string _editing;
+        // Kept apart from the button, which also counts as hidden while the header around it is.
+        private bool _canEdit;
+        // The shift was settled when Stop was pressed. Another one can begin while things close.
+        private bool _settled;
         private readonly Stage _stage = new Stage { Dock = DockStyle.Fill };
         private readonly Sidebar _side = new Sidebar { Dock = DockStyle.Left };
 
@@ -148,7 +152,7 @@ namespace Backshift.App
             if (turnedOff)
             {
                 // Signed out or stopped on purpose. After a failure the schedule may try again.
-                if (!_desktop.IsProblem) _keeper.Settle(DateTime.Now, _file.Settings.Schedule);
+                if (!_desktop.IsProblem && !_settled) _keeper.Settle(DateTime.Now, _file.Settings.Schedule);
                 FindLeftover();
             }
 
@@ -164,8 +168,9 @@ namespace Backshift.App
             _shownPhase = phase;
             _side.Show(_desktop.StatusOf);
             _toCorner.Visible = _hide.Visible = phase == Phase.Running;
-            _edit.Visible = phase == Phase.Running && _desktop.HasPicture && RunningRevolution != null;
-            if (!_edit.Visible) _editing = null;
+            _edit.Visible = _canEdit = phase == Phase.Running && _desktop.HasPicture && RunningRevolution != null;
+            if (_editing != null && (phase != Phase.Running || _desktop.StatusOf(_editing)?.State != ProgramState.Running)) _editing = null;
+            if (_focusCheck.Enabled && !_desktop.TakesInput) ReleaseControl(false);
             SetText(_edit, _editing == null ? "Revolution settings" : "Done, start macro");
 
             TimeSpan time = _desktop.RunningSince == null ? TimeSpan.Zero : DateTime.UtcNow - _desktop.RunningSince.Value;
@@ -195,7 +200,7 @@ namespace Backshift.App
 
             if (phase == Phase.Off)
             {
-                if (_corner) LeaveCorner();
+                if (_corner && !_parked) LeaveCorner();
                 if (_quitWhenOff) BeginInvoke((Action)Close);
                 else if (turnedOff && _afterStop != AfterStop.Nothing) BeginInvoke((Action)RestPc);
             }
@@ -279,7 +284,7 @@ namespace Backshift.App
             x = _header.Width - Theme.S(12);
             foreach (AppButton button in new[] { _hide, _toCorner, _edit })
             {
-                if (button == _edit && !_edit.Visible) continue;
+                if (button == _edit && !_canEdit) continue;
                 button.Size = new Size(button.FittingWidth, Theme.S(32));
                 x -= button.Width;
                 button.Location = new Point(x, middle - button.Height / 2);
@@ -306,6 +311,7 @@ namespace Backshift.App
 
         private void StartByHand()
         {
+            if (_updating) return;
             OfferRevolutionFix();
             if (_file.Settings.Programs.Any(p => !p.IsOff) && CloseRevolutionHere()) Start();
         }
@@ -343,6 +349,7 @@ namespace Backshift.App
         {
             _advice = FindAdvice();
             _afterStop = AfterStop.Nothing;
+            _settled = false;
             _stage.Shape = new Size(_file.Settings.Width, _file.Settings.Height);
             _desktop.Open();
         }
@@ -350,7 +357,7 @@ namespace Backshift.App
         private void StopByHand()
         {
             _afterStop = AfterStop.Nothing;
-            _keeper.Settle(DateTime.Now, _file.Settings.Schedule);
+            Settle();
             _desktop.Close();
         }
 
@@ -359,9 +366,15 @@ namespace Backshift.App
             // Already being stopped by hand, so the PC should stay on.
             if (_desktop.Phase == Phase.Closing) return;
             Log.Write(reason);
-            _keeper.Settle(DateTime.Now, _file.Settings.Schedule);
+            Settle();
             _desktop.Close();
             _afterStop = _file.Settings.AfterStop;
+        }
+
+        private void Settle()
+        {
+            _keeper.Settle(DateTime.Now, _file.Settings.Schedule);
+            _settled = _desktop.Phase != Phase.Off;
         }
 
         /// <summary>Once a second: is it time to start or stop?</summary>
@@ -504,14 +517,17 @@ namespace Backshift.App
             Refresh();
         }
 
+        private string StartupChoice() => _file.Settings.BlockStartup + "\n" + string.Join("\n", _file.Settings.StartupExceptions) + "\n\n" + string.Join("\n", _file.Settings.StartupExtras);
+
         private void ShowSettings()
         {
+            string before = StartupChoice();
             using (var dialog = new SettingsDialog(_file.Settings, _desktop.Phase == Phase.Off, _preview))
             {
                 dialog.ShowDialog(this);
                 // Startup apps have their own Save button, so there can be something new even after Cancel.
                 _file.Save();
-                _desktop.CloseStartupApps();
+                if (StartupChoice() != before) _desktop.CloseStartupApps();
                 _update = dialog.Found ?? _update;
             }
             Theme.Use(Palette.Named(_file.Settings.Look), this);
@@ -619,8 +635,7 @@ namespace Backshift.App
             if (_editing != null)
             {
                 ReleaseControl();
-                _desktop.FinishEditing(_editing);
-                _editing = null;
+                FinishEditing();
                 Refresh();
                 return;
             }
@@ -633,6 +648,14 @@ namespace Backshift.App
             TakeControl();
         }
 
+        /// <summary>The macro goes on. Also for when the picture gets too small to change anything in it.</summary>
+        private void FinishEditing()
+        {
+            if (_editing == null) return;
+            _desktop.FinishEditing(_editing);
+            _editing = null;
+        }
+
         /// <summary>
         /// Opens it on the person's own desktop, where it's easy to set up. It keeps its settings in files,
         /// and both desktops use the same ones. How those files work isn't documented, so nothing else touches them.
@@ -641,7 +664,7 @@ namespace Backshift.App
         {
             string file = Environment.ExpandEnvironmentVariables(entry.Target);
             string problem = null;
-            if (_edit.Visible)
+            if (_canEdit)
             {
                 if (_editing == null) EditRevolution();
                 return;
@@ -718,13 +741,14 @@ namespace Backshift.App
             Refresh();
         }
 
-        private void ReleaseControl()
+        /// <param name="moveFocus">False when the person is clicking something else already, which would lose that click.</param>
+        private void ReleaseControl(bool moveFocus = true)
         {
-            if (!_desktop.TakesInput) return;
+            if (!_focusCheck.Enabled) return;
             _focusCheck.Stop();
             _desktop.TakesInput = false;
             _stage.Controlling = false;
-            if (ContainsFocus) _side.Stop.Select();
+            if (moveFocus && ContainsFocus) _side.Stop.Select();
             Refresh();
         }
 
@@ -732,7 +756,7 @@ namespace Backshift.App
         {
             // The control needs a moment to take the focus. Once it had it, losing it means the person moved on.
             if (_desktop.HasFocus) _controlTaken = true;
-            else if (_controlTaken) ReleaseControl();
+            else if (_controlTaken) ReleaseControl(false);
         }
 
         // ---- Corner and hiding ----
@@ -740,6 +764,7 @@ namespace Backshift.App
         private void GoToCorner()
         {
             ReleaseControl();
+            FinishEditing();
             _fullMaximized = WindowState == FormWindowState.Maximized;
             WindowState = FormWindowState.Normal;
             _fullBounds = Bounds;
@@ -753,7 +778,7 @@ namespace Backshift.App
             TopMost = true;
             Rectangle area = Screen.FromRectangle(_fullBounds).WorkingArea;
             int width = Theme.S(400);
-            int height = width * _file.Settings.Height / _file.Settings.Width + _strip.Height;
+            int height = width * _desktop.Size.Height / _desktop.Size.Width + _strip.Height;
             Bounds = new Rectangle(area.Right - width - Theme.S(16), area.Bottom - height - Theme.S(16), width, height);
             _openFull.Select();
         }
@@ -766,6 +791,8 @@ namespace Backshift.App
             _strip.Visible = false;
             _header.Visible = _side.Visible = true;
             _stage.IsBare = false;
+            // The screen it was on may be gone.
+            if (!Screen.GetWorkingArea(_fullBounds).IntersectsWith(_fullBounds)) _fullBounds.Location = Screen.PrimaryScreen.WorkingArea.Location;
             Bounds = _fullBounds;
             MinimumSize = new Size(Theme.S(780), Theme.S(500));
             if (_fullMaximized) WindowState = FormWindowState.Maximized;
@@ -780,6 +807,7 @@ namespace Backshift.App
         {
             if (_parked) return;
             ReleaseControl();
+            FinishEditing();
             Native.GetWindowRect(Handle, out _parkedFrom);
             _parking = _parked = true;
             GiveFocusAway();
@@ -793,7 +821,8 @@ namespace Backshift.App
 
         private void BringBack()
         {
-            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            // Unlike the window state, this brings back a maximized one as it was.
+            if (WindowState == FormWindowState.Minimized) Native.ShowWindow(Handle, Native.SW_RESTORE);
             if (_parked)
             {
                 _parked = false;

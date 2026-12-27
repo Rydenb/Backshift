@@ -86,6 +86,22 @@ namespace Backshift.Core
             preset.Programs = Programs;
         }
 
+        /// <summary>When the current preset isn't on the list, the setup in use joins it instead of replacing another one.</summary>
+        private void FindCurrentPreset()
+        {
+            if (Presets.Count == 0) CurrentPreset = "";
+            if (Presets.Count == 0 || HasPreset(CurrentPreset)) return;
+            if (Programs.Count == 0)
+            {
+                Load(Presets[0]);
+                return;
+            }
+            string name = string.IsNullOrEmpty(CurrentPreset) ? FirstPresetName : CurrentPreset;
+            for (int i = 2; HasPreset(name); i++) name = FirstPresetName + " " + i;
+            Presets.Add(new Preset { Name = CurrentPreset = name });
+            StorePreset();
+        }
+
         private Preset Find(string name) =>
             Presets.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
 

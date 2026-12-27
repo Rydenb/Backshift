@@ -127,11 +127,13 @@ namespace Backshift.App
         private readonly bool _isNew;
         private readonly Label _revolution;
         private string _suggestedName = "", _setUpFor = "";
+        private bool _wasRoblox;
 
         public ProgramDialog(ProgramEntry entry, bool isNew) : base(isNew ? "Add a program" : "Edit program")
         {
             _entry = entry;
             _isNew = isNew;
+            _wasRoblox = RobloxLink.From(entry.Target) != null;
 
             Caption("What should open?");
             AppButton browse = Plain("Browse");
@@ -221,6 +223,9 @@ namespace Backshift.App
             if (_name.Value.Length == 0 || _name.Value == _suggestedName) _name.Value = name;
             _suggestedName = name;
             if (link != null && _watch.Value.Length == 0) _watch.Value = RobloxLink.PlayerProcess;
+            // It came with the link. A macro that's put in its place isn't the game.
+            if (link == null && _wasRoblox && Target().Length > 0 && string.Equals(StartupApp.ProcessNameOf(_watch.Value.Trim()), RobloxLink.PlayerProcess, StringComparison.OrdinalIgnoreCase)) _watch.Value = "";
+            if (Target().Length > 0) _wasRoblox = link != null;
         }
 
         /// <summary>Fills in the settings it needs, once per file, so changes made after that stay.</summary>
@@ -261,7 +266,7 @@ namespace Backshift.App
             Suggest();
             string target = Target();
             string problem = target.Length == 0 ? "Choose a file or paste a link first."
-                : !target.Contains("://") && !File.Exists(Environment.ExpandEnvironmentVariables(target)) ? "There's no file at that path. Check it, or use Choose a file."
+                : !target.Contains("://") && !File.Exists(Environment.ExpandEnvironmentVariables(target)) ? "There's no file at that path. Check it, or use Browse."
                 : null;
             if (problem != null)
             {
@@ -276,7 +281,7 @@ namespace Backshift.App
             _entry.Target = target;
             _entry.Name = _name.Value.Trim().Length > 0 ? _name.Value.Trim() : "Program";
             _entry.Arguments = _arguments.Value.Trim();
-            _entry.Watch = _watch.Value.Trim();
+            _entry.Watch = StartupApp.ProcessNameOf(_watch.Value.Trim());
             _entry.DelaySeconds = (int)_delay.Number;
             _entry.KeepOpen = _keepOpen.Checked;
             _entry.RestartAlong = _restartAlong.Checked;

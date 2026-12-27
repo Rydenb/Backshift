@@ -62,6 +62,8 @@ namespace Backshift.Core
 
         [DataMember(Name = "type")] public string Type;
         [DataMember(Name = "session", EmitDefaultValue = false)] public int Session;
+        /// <summary>The second desktop's session. 0 when there's none.</summary>
+        [DataMember(Name = "child", EmitDefaultValue = false)] public int Child;
         [DataMember(Name = "preview", EmitDefaultValue = false)] public bool Preview;
         [DataMember(Name = "startAll", EmitDefaultValue = false)] public bool StartAll;
         [DataMember(Name = "blockStartup", EmitDefaultValue = false)] public bool BlockStartup;
