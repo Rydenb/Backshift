@@ -588,6 +588,7 @@ internal static class Tests
     {
         Settings settings = Json.Read<Settings>("{\"width\":1280,\"height\":720,\"programs\":[{\"target\":\"a.exe\"}]}");
         Same(true, settings.Alerts);
+        Same(true, settings.Updates);
         Same(false, settings.Schedule.On);
         Same(0, settings.Presets.Count);
         Same(0, settings.StopAfterMinutes);
@@ -595,6 +596,35 @@ internal static class Tests
         Same(10, settings.Programs[0].StartKeyDelaySeconds);
         Same(false, settings.Programs[0].IsOff);
         Same(Schedule.EveryDay, Json.Read<Settings>("{\"schedule\":{\"on\":true}}").Schedule.Days);
+    }
+
+    // ---- Updates ----
+
+    private static string Release(string tag, string more = "", string name = "Backshift.exe", string digest = null, string host = "https://github.com/Rydenb/Backshift") =>
+        "{\"tag_name\":\"" + tag + "\",\"prerelease\":true," + more + "\"assets\":[{\"name\":\"Backshift.exe.sha256\",\"size\":81},{\"name\":\"" + name +
+        "\",\"digest\":\"" + (digest ?? "sha256:" + new string('A', 64)) + "\",\"browser_download_url\":\"" + host + "/releases/download/" + tag + "/" + name + "\"}]}";
+
+    private static string Newest(params string[] releases) => AppUpdate.Newest("[" + string.Join(",", releases) + "]", new Version(0, 9, 0))?.Version.ToString();
+
+    public static void The_newest_version_is_offered()
+    {
+        Same("0.10.0", Newest(Release("v0.9.1"), Release("v0.10.0"), Release("v0.8.0")));
+        Same(null, Newest(Release("v0.9.0"), Release("v0.8.0")));
+        AppUpdate update = AppUpdate.Newest("[" + Release("v1.0.0") + "]", new Version(0, 9, 0));
+        Same(new string('a', 64), update.Sha256);
+        Same("https://github.com/Rydenb/Backshift/releases/download/v1.0.0/Backshift.exe", update.Url);
+    }
+
+    public static void Releases_that_cannot_be_installed_are_skipped()
+    {
+        Same(null, Newest(Release("v1.0.0", "\"draft\":true,")));
+        Same(null, Newest(Release("v1.0.0", name: "Source.zip")));
+        Same(null, Newest(Release("v1.0.0", digest: "")));
+        Same(null, Newest(Release("v1.0.0", host: "https://example.com/Rydenb/Backshift")));
+        Same(null, Newest(Release("test")));
+        Same(null, Newest("{\"tag_name\":\"v1.0.0\",\"assets\":null}"));
+        Same(null, AppUpdate.Newest("{\"message\":\"Not Found\"}", new Version(0, 9, 0)));
+        Same(null, AppUpdate.Newest("<html>", new Version(0, 9, 0)));
     }
 
     public static void Alerts_name_what_stopped_only_once()

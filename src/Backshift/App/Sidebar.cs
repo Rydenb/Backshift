@@ -121,29 +121,41 @@ namespace Backshift.App
     }
 
     /// <summary>The left side: the programs, a place for one more, and the main button.</summary>
-    internal sealed class Sidebar : Panel
+    internal sealed class Sidebar : Pane
     {
         private readonly List<ProgramRow> _rows = new List<ProgramRow>();
-        private readonly Label _heading = new Label { Text = "Programs", AutoSize = true, ForeColor = Theme.Ink, Font = Theme.Strong(12) };
+        private readonly Label _heading = new Words { Text = "Programs", AutoSize = true, ForeColor = Theme.Ink, Font = Theme.Strong(12) };
 
         public Sidebar()
         {
             BackColor = Theme.Side;
-            DoubleBuffered = true;
             Width = Theme.S(284);
-            List = new Panel { AutoScroll = true, BackColor = Theme.Side };
+            List = new Pane { AutoScroll = true, BackColor = Theme.Side };
             List.Controls.Add(Add);
-            Controls.AddRange(new Control[] { _heading, Presets, List, Schedule, Settings, Main, Stop });
+            Controls.AddRange(new Control[] { _heading, Presets, List, NewVersion, Schedule, Settings, Main, Stop });
             List.Layout += (s, e) => LayoutList();
         }
 
         public Panel List { get; }
         public AppButton Presets { get; } = new AppButton("Presets", ButtonLook.Quiet, Glyph.Down) { GlyphLast = true };
         public AppButton Add { get; } = new AppButton("Add program", ButtonLook.Slot, Glyph.Plus);
+        /// <summary>Only there when a newer version is ready.</summary>
+        public AppButton NewVersion { get; } = new AppButton("", ButtonLook.Plain, Glyph.Hide) { Visible = false };
         public AppButton Schedule { get; } = new AppButton("Schedule", ButtonLook.Quiet, Glyph.Clock);
         public AppButton Settings { get; } = new AppButton("Settings", ButtonLook.Quiet, Glyph.Sliders);
         public AppButton Main { get; } = new AppButton("Start", ButtonLook.Main, Glyph.Play);
         public AppButton Stop { get; } = new AppButton("Stop", ButtonLook.Plain, Glyph.Stop) { Visible = false, Font = Theme.Strong(10.5f) };
+
+        // Visible is false for everything while the window itself is hidden, so it can't be asked during layout.
+        private bool HasUpdate { get; set; }
+
+        /// <summary>Shows the button with this text, or takes it away.</summary>
+        public void ShowUpdate(string text, bool canPress)
+        {
+            HasUpdate = NewVersion.Visible = text != null;
+            NewVersion.Enabled = canPress;
+            if (text != null && NewVersion.Text != text) NewVersion.Text = text;
+        }
 
         public event Action<ProgramRow> RowClicked;
 
@@ -200,6 +212,11 @@ namespace Backshift.App
             int half = (wide - Theme.S(8)) / 2, y = main.Top - Theme.S(8 + 36);
             Schedule.SetBounds(side, y, half, Theme.S(36));
             Settings.SetBounds(side + wide - half, y, half, Theme.S(36));
+            if (HasUpdate)
+            {
+                y -= Theme.S(8 + 38);
+                NewVersion.SetBounds(side, y, wide, Theme.S(38));
+            }
             List.SetBounds(0, top, Width - 1, Math.Max(0, y - Theme.S(8) - top));
         }
 

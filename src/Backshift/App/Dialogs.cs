@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Backshift.Core;
 using Backshift.Windows;
@@ -25,8 +26,9 @@ namespace Backshift.App
             StartPosition = FormStartPosition.CenterParent;
             MaximizeBox = MinimizeBox = ShowInTaskbar = false;
             AutoSize = true;
+            DoubleBuffered = true;
             AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            _rows = new TableLayoutPanel
+            _rows = new Rows
             {
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
@@ -44,19 +46,19 @@ namespace Backshift.App
             return control;
         }
 
-        protected Label Caption(string text) => Row(new Label { Text = text, AutoSize = true, Font = Theme.Strong(9.75f) }, 16);
+        protected Label Caption(string text) => Row(new Words { Text = text, AutoSize = true, Font = Theme.Strong(9.75f) }, 16);
 
         protected Label Hint(string text) =>
-            Row(new Label { Text = text, AutoSize = true, ForeColor = Theme.Soft, MaximumSize = new Size(Theme.S(Column), 0) });
+            Row(new Words { Text = text, AutoSize = true, ForeColor = Theme.Soft, MaximumSize = new Size(Theme.S(Column), 0) });
 
         protected Toggle Check(string text, bool value, int above = 14) => Row(new Toggle(text, value, Column), above);
 
-        protected static Label Word(string text) => new Label { Text = text, AutoSize = true, Margin = new Padding(0, Theme.S(8), Theme.S(6), 0) };
+        protected static Label Word(string text) => new Words { Text = text, AutoSize = true, Margin = new Padding(0, Theme.S(8), Theme.S(6), 0) };
 
         /// <summary>Several controls next to each other. Without any, it's a place for ones that wrap.</summary>
         protected FlowLayoutPanel Line(params Control[] controls)
         {
-            var line = new FlowLayoutPanel { AutoSize = true, MaximumSize = new Size(Theme.S(Column + 12), 0), WrapContents = controls.Length == 0 };
+            var line = new Flow { AutoSize = true, MaximumSize = new Size(Theme.S(Column + 12), 0), WrapContents = controls.Length == 0 };
             foreach (Control control in controls)
             {
                 if (!(control is Label)) control.Margin = new Padding(0, 0, control == controls[controls.Length - 1] ? 0 : Theme.S(8), 0);
@@ -64,6 +66,8 @@ namespace Backshift.App
             }
             return Row(line, 8);
         }
+
+        protected override void OnPaintBackground(PaintEventArgs e) => e.Graphics.Clear(BackColor);
 
         protected override void OnLoad(EventArgs e)
         {
@@ -101,7 +105,7 @@ namespace Backshift.App
 
         protected void Buttons(params AppButton[] buttons)
         {
-            var row = new FlowLayoutPanel { AutoSize = true, Anchor = AnchorStyles.Right, WrapContents = false };
+            var row = new Flow { AutoSize = true, Anchor = AnchorStyles.Right, WrapContents = false };
             foreach (AppButton button in buttons)
             {
                 button.Margin = new Padding(Theme.S(8), 0, 0, 0);
@@ -308,6 +312,32 @@ namespace Backshift.App
             FlowLayoutPanel swatches = Line();
             swatches.Controls.AddRange(looks);
 
+            Caption("Updates");
+            Toggle updates = Check("Look for updates by itself", settings.Updates, 8);
+            AppButton look = Plain("Check now");
+            Label found = Word("This is version " + Updater.Current + ".");
+            Line(look, found);
+            look.Click += async (s, e) =>
+            {
+                look.Enabled = false;
+                found.Text = "Looking...";
+                string answer;
+                try
+                {
+                    Found = await Task.Run(() => Updater.Find());
+                    answer = Found == null ? "You have the newest version, " + Updater.Current + "."
+                        : Found.Version + " is ready. Close this to install it.";
+                }
+                catch (Exception ex) when (ex is System.Net.WebException || ex is IOException)
+                {
+                    Log.Write("Couldn't look for updates: " + ex.Message);
+                    answer = "Couldn't reach the updates on GitHub.";
+                }
+                if (IsDisposed) return;
+                found.Text = answer;
+                look.Enabled = true;
+            };
+
             Caption("Windows");
             Hint("If you stop using Backshift, you can turn second desktops off again. Other apps that use them would stop working too.");
             AppButton undo = Row(Plain("Turn off second desktops"), 8);
@@ -323,6 +353,7 @@ namespace Backshift.App
                 settings.Sound = sound.Checked;
                 settings.KeepAwake = awake.Checked;
                 settings.Alerts = alerts.Checked;
+                settings.Updates = updates.Checked;
                 settings.Look = looks.First(l => l.Checked).Palette.Name;
                 DialogResult = DialogResult.OK;
             };
@@ -330,6 +361,9 @@ namespace Backshift.App
             AcceptButton = save;
             CancelButton = cancel;
         }
+
+        /// <summary>A newer version, if "Check now" found one.</summary>
+        public AppUpdate Found { get; private set; }
 
         private void TurnOff()
         {
@@ -351,7 +385,7 @@ namespace Backshift.App
     {
         public CloseDialog(bool waits) : base("Close Backshift?")
         {
-            Row(new Label
+            Row(new Words
             {
                 Text = waits ? "Your schedule only works while Backshift is open."
                     : "Your second desktop is still running. Closing Backshift closes the programs in it too.",

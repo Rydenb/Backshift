@@ -21,16 +21,16 @@ namespace Backshift.App
         private readonly LinkHost _link;
         private readonly SecondDesktop _desktop;
 
-        private readonly Panel _header = new Panel { Dock = DockStyle.Top, BackColor = Theme.Stage };
-        private readonly Label _state = new Label { AutoSize = true, ForeColor = Theme.Ink, Font = Theme.Strong(11.25f) };
-        private readonly Label _hint = new Label { AutoEllipsis = true, ForeColor = Theme.Soft, Font = Theme.Text(9.75f) };
+        private readonly Panel _header = new Pane { Dock = DockStyle.Top, BackColor = Theme.Stage };
+        private readonly Label _state = new Words { AutoSize = true, ForeColor = Theme.Ink, Font = Theme.Strong(11.25f) };
+        private readonly Label _hint = new Words { AutoEllipsis = true, ForeColor = Theme.Soft, Font = Theme.Text(9.75f) };
         private readonly AppButton _toCorner = new AppButton("Corner", ButtonLook.Quiet, Glyph.Corner);
         private readonly AppButton _hide = new AppButton("Hide", ButtonLook.Quiet, Glyph.Hide);
         private readonly Stage _stage = new Stage { Dock = DockStyle.Fill };
         private readonly Sidebar _side = new Sidebar { Dock = DockStyle.Left };
 
-        private readonly Panel _strip = new Panel { Dock = DockStyle.Bottom, BackColor = Theme.Side, Visible = false };
-        private readonly Label _counter = new Label { AutoSize = true, ForeColor = Theme.Ink, Font = Theme.Strong(10.5f) };
+        private readonly Panel _strip = new Pane { Dock = DockStyle.Bottom, BackColor = Theme.Side, Visible = false };
+        private readonly Label _counter = new Words { AutoSize = true, ForeColor = Theme.Ink, Font = Theme.Strong(10.5f) };
         private readonly AppButton _openFull = new AppButton("Open", ButtonLook.Quiet, Glyph.Open);
         private readonly AppButton _hideCorner = new AppButton("Hide", ButtonLook.Quiet, Glyph.Hide);
 
@@ -45,6 +45,10 @@ namespace Backshift.App
         private string _acceptedProblems = "";
         private string _advice;
         private Action _stageSecond;
+        private static readonly TimeSpan UpdateBreak = TimeSpan.FromHours(12);
+        private DateTime _nextLook = DateTime.MinValue;
+        private AppUpdate _update;
+        private bool _updating;
 
         private bool _corner, _parked, _parking, _saidWhereItWent, _controlTaken, _quitWhenOff, _askingWindows;
         private Phase _shownPhase = Phase.Off;
@@ -66,6 +70,7 @@ namespace Backshift.App
             MinimumSize = new Size(Theme.S(780), Theme.S(500));
             StartPosition = FormStartPosition.CenterScreen;
             KeyPreview = true;
+            DoubleBuffered = true;
 
             _header.Height = Theme.S(52);
             _header.Controls.AddRange(new Control[] { _state, _hint, _toCorner, _hide });
@@ -93,6 +98,7 @@ namespace Backshift.App
             _side.Settings.Click += (s, e) => ShowSettings();
             _side.Main.Click += (s, e) => StartByHand();
             _side.Stop.Click += (s, e) => StopByHand();
+            _side.NewVersion.Click += (s, e) => InstallUpdate();
             _side.Add.Click += (s, e) => EditProgram(new ProgramEntry { KeepOpen = true, DelaySeconds = 20 }, true);
             _side.RowClicked += ShowProgramMenu;
             _stage.Action.Click += (s, e) => StageAction();
@@ -109,6 +115,8 @@ namespace Backshift.App
             _side.Fill(_file.Settings.Programs);
             _stage.Shape = new Size(_file.Settings.Width, _file.Settings.Height);
         }
+
+        protected override void OnPaintBackground(PaintEventArgs e) => e.Graphics.Clear(BackColor);
 
         protected override void OnLoad(EventArgs e)
         {
@@ -141,7 +149,7 @@ namespace Backshift.App
                 FindLeftover();
             }
 
-            _side.Main.Enabled = canStart && _file.Settings.Programs.Any(p => !p.IsOff);
+            _side.Main.Enabled = canStart && !_updating && _file.Settings.Programs.Any(p => !p.IsOff);
             _side.Stop.Enabled = on;
             _side.Main.Visible = phase == Phase.Off;
             _side.Stop.Visible = phase != Phase.Off;
@@ -159,6 +167,8 @@ namespace Backshift.App
                 : "Running for " + Say.Duration(time));
             SetText(_side.Presets, _file.Settings.Presets.Count == 0 ? "Presets" : _file.Settings.CurrentPreset);
             _side.Presets.AccessibleName = "Presets" + (_file.Settings.Presets.Count == 0 ? "" : ", current: " + _file.Settings.CurrentPreset);
+            // Installing closes the app, so it waits until nothing is running.
+            _side.ShowUpdate(_update == null || phase != Phase.Off ? null : _updating ? "Updating" : "Update to " + _update.Version, !_updating);
             _side.PerformLayout();
             SetText(_counter, Say.Counter(time));
             SetText(_hint, phase == Phase.Off ? NextStart()
@@ -346,6 +356,8 @@ namespace Backshift.App
         {
             Settings settings = _file.Settings;
             Schedule schedule = settings.Schedule;
+            if (_updating) return;
+            if (settings.Updates && DateTime.UtcNow >= _nextLook) LookForUpdate();
             _desktop.Standby = schedule.On && settings.KeepAwake;
 
             bool switches = schedule.Preset.Length > 0 && settings.HasPreset(schedule.Preset) && schedule.Preset != settings.CurrentPreset;
@@ -484,10 +496,51 @@ namespace Backshift.App
             using (var dialog = new SettingsDialog(_file.Settings, _desktop.Phase == Phase.Off, _preview))
             {
                 if (dialog.ShowDialog(this) == DialogResult.OK) _file.Save();
+                _update = dialog.Found ?? _update;
             }
             Theme.Use(Palette.Named(_file.Settings.Look), this);
             Refresh();
             if (_desktop.Phase == Phase.Off) OfferRevolutionFix();
+        }
+
+        /// <summary>Quietly. Without internet there's nothing to tell, and it tries again later.</summary>
+        private async void LookForUpdate()
+        {
+            _nextLook = DateTime.UtcNow + UpdateBreak;
+            try
+            {
+                AppUpdate found = await Task.Run(() => Updater.Find());
+                if (_updating || IsDisposed) return;
+                _update = found ?? _update;
+                Refresh();
+            }
+            catch (Exception ex) when (ex is System.Net.WebException || ex is System.IO.IOException)
+            {
+                Log.Write("Couldn't look for updates: " + ex.Message);
+            }
+        }
+
+        private async void InstallUpdate()
+        {
+            if (_updating || _update == null || _desktop.Phase != Phase.Off) return;
+            _updating = true;
+            Refresh();
+            AppUpdate update = _update;
+            string problem = await Task.Run(() => Updater.Install(update));
+            if (problem == null)
+            {
+                _update = null;
+                if (Updater.OpenNew(_preview))
+                {
+                    _quitWhenOff = true;
+                    Close();
+                    return;
+                }
+                problem = "The update is in place. Close Backshift and open it again to use it.";
+            }
+            _updating = false;
+            Refresh();
+            MessageBox.Show(this, problem, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private void EditProgram(ProgramEntry entry, bool isNew)

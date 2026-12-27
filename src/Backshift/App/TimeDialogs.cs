@@ -146,7 +146,7 @@ namespace Backshift.App
         {
             string action = what == AfterStop.Sleep ? "goes to sleep" : "shuts down";
             DateTime end = DateTime.UtcNow.AddMinutes(1);
-            Label text = Row(new Label { AutoSize = true, Font = Theme.Strong(12), Text = "Your PC " + action + " in 60 seconds" }, 6);
+            Label text = Row(new Words { AutoSize = true, Font = Theme.Strong(12), Text = "Your PC " + action + " in 60 seconds" }, 6);
             Hint("Your second desktop is closed. This is what you chose under Schedule.");
             AppButton now = Plain(what == AfterStop.Sleep ? "Sleep now" : "Shut down now", DialogResult.OK), cancel = Primary("Cancel", DialogResult.Cancel);
             Buttons(now, cancel);
