@@ -118,6 +118,9 @@ namespace Backshift.Core
         /// <summary>Ask GitHub for a newer version now and then.</summary>
         [DataMember(Name = "updates")] public bool Updates;
 
+        /// <summary>Said no to the Start menu, so the app doesn't ask again.</summary>
+        [DataMember(Name = "staysLoose")] public bool StaysLoose;
+
         /// <summary>0 keeps it running.</summary>
         [DataMember(Name = "stopAfter")] public int StopAfterMinutes;
         [DataMember(Name = "afterStop")] public AfterStop AfterStop;

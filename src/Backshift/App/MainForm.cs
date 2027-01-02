@@ -139,6 +139,46 @@ namespace Backshift.App
             (_side.Main.Enabled ? _side.Main : _stage.Action).Select();
         }
 
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            if (!_preview && !_file.Settings.StaysLoose && Installer.IsUseful) BeginInvoke((Action)OfferInstall);
+        }
+
+        private void OfferInstall()
+        {
+            bool isUpdate = Installer.Installed != null;
+            DialogResult answer = MessageBox.Show(this, isUpdate ? "An older Backshift is in your Start menu. Replace it with this one?"
+                : "Add Backshift to your Start menu? Then you can find it by typing its name in Windows search.\n\n" +
+                  "It gets its own folder, so you can delete this download afterwards. Your settings stay.",
+                Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (answer == DialogResult.Yes) InstallApp();
+            else if (!isUpdate)
+            {
+                _file.Settings.StaysLoose = true;
+                _file.Save();
+            }
+        }
+
+        /// <summary>Goes on as the installed copy.</summary>
+        private void InstallApp()
+        {
+            // The schedule may have started something while the question was open.
+            if (_desktop.Phase != Phase.Off || _updating) return;
+            string problem = Installer.Install(Application.ExecutablePath);
+            if (problem == null)
+            {
+                if (Updater.OpenNew(false, Installer.App))
+                {
+                    _quitWhenOff = true;
+                    Close();
+                    return;
+                }
+                problem = "Backshift is in your Start menu now. Close this one and open it from there.";
+            }
+            MessageBox.Show(this, problem, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
         // ---- What the window shows ----
 
         private new void Refresh()
@@ -521,6 +561,7 @@ namespace Backshift.App
 
         private void ShowSettings()
         {
+            bool install;
             string before = StartupChoice();
             using (var dialog = new SettingsDialog(_file.Settings, _desktop.Phase == Phase.Off, _preview))
             {
@@ -529,9 +570,15 @@ namespace Backshift.App
                 _file.Save();
                 if (StartupChoice() != before) _desktop.CloseStartupApps();
                 _update = dialog.Found ?? _update;
+                install = dialog.WantsInstall;
             }
             Theme.Use(Palette.Named(_file.Settings.Look), this);
             Refresh();
+            if (install)
+            {
+                InstallApp();
+                return;
+            }
             if (_desktop.Phase == Phase.Off) OfferRevolutionFix();
         }
 

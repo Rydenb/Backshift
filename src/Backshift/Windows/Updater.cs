@@ -72,12 +72,12 @@ namespace Backshift.Windows
         }
 
         /// <summary>Opens the new version, which waits for this one to close. Returns false when Windows won't start it.</summary>
-        public static bool OpenNew(bool preview)
+        public static bool OpenNew(bool preview, string app = null)
         {
             try
             {
                 using (Process me = Process.GetCurrentProcess())
-                    Process.Start(new ProcessStartInfo(App, UpdatedArgument + " " + me.Id + (preview ? " --preview" : "")) { UseShellExecute = false })?.Dispose();
+                    Process.Start(new ProcessStartInfo(app ?? App, UpdatedArgument + " " + me.Id + (preview ? " --preview" : "")) { UseShellExecute = false })?.Dispose();
                 return true;
             }
             catch (Win32Exception e)

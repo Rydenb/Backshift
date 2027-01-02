@@ -298,6 +298,9 @@ namespace Backshift.App
             new Size(1280, 720), new Size(1366, 768), new Size(1600, 900), new Size(1920, 1080), new Size(2560, 1440)
         };
 
+        /// <summary>The app has to close for it, so the window does it after this one is gone.</summary>
+        public bool WantsInstall { get; private set; }
+
         public SettingsDialog(Settings settings, bool isOff, bool preview) : base("Settings")
         {
             Caption("Size of the second desktop");
@@ -348,6 +351,17 @@ namespace Backshift.App
             Hint("If you stop using Backshift, you can turn second desktops off again. Other apps that use them would stop working too.");
             AppButton undo = Plain("Turn off second desktops"), startup = Plain("Startup apps");
             Line(startup, undo);
+            if (Installer.IsUseful && !preview)
+            {
+                AppButton install = Plain("Add to the Start menu");
+                Row(install);
+                install.Enabled = isOff;
+                install.Click += (s, e) =>
+                {
+                    WantsInstall = true;
+                    DialogResult = DialogResult.Cancel;
+                };
+            }
             startup.Click += (s, e) =>
             {
                 using (var dialog = new StartupDialog(settings)) dialog.ShowDialog(this);
