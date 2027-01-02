@@ -20,7 +20,7 @@ It's free and open source. There's no account, no key and no tracking. It only g
 ## Getting started
 
 1. Get `Backshift.exe` from the Releases page, or [build it yourself](#building). It isn't signed, so Windows may warn that it doesn't know the app.
-2. Open it and press **Allow second desktop**. Windows asks for an administrator. You only do this once.
+2. Open it and say yes when it asks to go in your Start menu. Then you can delete the download and find Backshift in Windows search. Press **Allow second desktop**. Windows asks for an administrator. You only do this once.
 3. Sign out of Windows and back in. If you skip this, Windows asks for your password each time you start.
 4. Press **Add program** and choose your macro's file. Bee Swarm Simulator is already on the list. Click it in the list to change or remove it, or to use a private server link.
 5. Press **Start**.
@@ -91,6 +91,7 @@ To look right away or to turn this off, open Settings. The request contains noth
 
 - It turns on **child sessions**, the Windows feature behind the second desktop. This doesn't let other computers connect to yours. **Settings > Turn off second desktops** undoes it.
 - It sets `RemoteDesktop_SuppressWhenMinimized` under `HKCU\Software\Microsoft\Terminal Server Client`, so Windows keeps drawing remote desktops while they're minimized. The same button removes it.
+- If you add it to the Start menu, it copies itself to `%LocalAppData%\Programs\Backshift` and adds itself to Windows' list of installed apps. Uninstall it there. That leaves your settings and second desktops as they are, so turn those off first if you don't want them anymore.
 - It keeps its settings in `%AppData%\Backshift` and its logs in `%LocalAppData%\Backshift`.
 - While the second desktop opens, it turns off your startup apps under `HKCU\...\Explorer\StartupApproved`, the same switches as in Task Manager, and then restores them. If your PC shuts down in between, opening Backshift restores them.
 - If its usual way into the second desktop fails, it adds itself to `RunOnce` just before the next start. Windows deletes that entry when it runs it.

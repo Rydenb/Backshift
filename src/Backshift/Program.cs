@@ -23,11 +23,14 @@ namespace Backshift
             if (args.Contains(ChildSession.AllowArgument)) return ChildSession.SetAllowed(true) ? 0 : 1;
             if (args.Contains(ChildSession.ForbidArgument)) return ChildSession.SetAllowed(false) ? 0 : 1;
 
+            if (args.Contains(Installer.UninstallArgument)) return Installer.Uninstall();
+
             // Before looking for another copy, because that would be the version this one replaces.
             Updater.Finish(args);
             if (AnotherOneIsRunning(out bool weAreInside)) return weAreInside ? Helper.Run() : 0;
             // Only finds something when the app was cut off while it opened a second desktop.
             StartupApps.Release();
+            Installer.Refresh();
             return RunWindow(args.Contains("--preview"));
         }
 

@@ -64,6 +64,22 @@ Set-Content $journal 'half a fi'
 [void]$startup.GetMethod('Release', $any).Invoke($null, @())
 Check 'An unreadable list is kept' "$(Test-Path $journal) $(Test-Path "$journal.unreadable")" 'False True'
 
+# In the Start menu, in the list of installed apps, and gone again.
+$installer = $app.GetType('Backshift.Windows.Installer')
+$home2 = "$env:LOCALAPPDATA\Programs\Backshift"
+$shortcut = "$([Environment]::GetFolderPath('Programs'))\Backshift.lnk"
+$listing = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Backshift'
+Set-Content "$PWD\out\Backshift.exe" -Stream Zone.Identifier "[ZoneTransfer]`r`nZoneId=3"
+foreach ($i in 1, 2) { Check "Installs, time $i" "$($installer.GetMethod('Install', $any).Invoke($null, @("$PWD\out\Backshift.exe")))" '' }
+Check 'The shortcut opens it' (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).TargetPath "$home2\Backshift.exe"
+Check 'It is the same file' (Get-FileHash "$home2\Backshift.exe").Hash (Get-FileHash "$PWD\out\Backshift.exe").Hash
+Check 'Windows will not warn about it again' @(Get-Item "$home2\Backshift.exe" -Stream Zone.Identifier -ErrorAction SilentlyContinue).Count '0'
+Check 'It is listed' (Get-ItemProperty $listing).UninstallString "`"$home2\Backshift.exe`" --uninstall"
+Check 'Installing again is not useful' $installer.GetProperty('IsUseful', $any).GetValue($null) 'False'
+[void]$installer.GetMethod('Remove', $any).Invoke($null, @())
+for ($i = 0; $i -lt 15 -and (Test-Path $home2); $i++) { Start-Sleep 1 }
+Check 'Nothing is left' "$(Test-Path $home2) $(Test-Path $shortcut) $(Test-Path $listing)" 'False False False'
+
 # The helper only talks to a link that this person opened.
 $link = $app.GetType('Backshift.Windows.Link')
 $server = $link.GetMethod('CreateServer', $any).Invoke($null, @())
